@@ -7,14 +7,14 @@ The patient and practice app for Dr Nash Munthree's neurosurgery and spine pract
 
 The public website lives in a separate repo (`NashNeuroSurgery`). It deliberately holds no health data; this app is the "authenticated patient services" that repo's `docs/future-modules.md` sets aside.
 
-> **Status:** project skeleton. Sign-in, role-based navigation and the security baseline are in place; the features are placeholders. See [docs/PLAN.md](docs/PLAN.md) for the phased plan.
+> **Status:** project skeleton. Sign-in, role-based navigation, the security baseline and the APK build configuration are in place; the features are placeholders. **[docs/PLAN.md](docs/PLAN.md)** has the decisions and the phased roadmap; [the research report](reports/NashNeuroSpine%20patient%20app%20research.md) has the evidence.
 
 ## Stack
 
 | Part | Choice |
 |---|---|
 | App | Expo SDK 58 (React Native 0.88, TypeScript, Expo Router) |
-| Backend | Supabase (Postgres with row-level security, Auth, Storage); hosting region to be confirmed in the plan |
+| Backend | Supabase (Postgres with row-level security, Auth, Storage), hosted in South Africa for production (see the plan, decision D2) |
 | Builds | EAS Build in the cloud: no Android SDK or Java needed on this machine |
 | First release | A sideloaded APK installed by QR code; Google Play after the first version |
 
@@ -34,6 +34,8 @@ src/
   components/           Screen, Button, ComingSoon, TabIcon, ScreenCaptureGuard
   theme/                Colours from the website, spacing, touch-target sizes
 assets/brand/           Logo mark from the website
+plugins/                Config plugins (no backup or transfer of app data)
+app.config.ts           App config; build-profile-specific settings
 docs/                   Plan and design notes
 research_notes/, reports/   The research behind the plan
 ```
@@ -50,20 +52,23 @@ npm run doctor                  # Expo's project health check
 
 ## Building the APK
 
-Needs a free Expo account (`npx eas-cli login`) and, the first time, `npx eas-cli init` to link the project.
+Builds run in the Expo cloud (EAS), because Expo can't build locally on Windows. Needs an Expo account (`npx eas-cli login`) and, the first time, `npx eas-cli init` to link the project.
 
 ```bash
-npm run build:apk     # EAS "preview" profile: an installable APK with an install link and QR code
-npm run build:play    # EAS "production" profile: an app bundle (.aab) for Google Play, later
+npm run build:preview  # QA APK for the team (64-bit phones and emulators)
+npm run build:apk      # The patient APK, installed by QR code (32- and 64-bit phones)
+npm run build:play     # App bundle (.aab) for Google Play, later
 ```
+
+Each profile sets `APP_BUILD_PROFILE`, which [app.config.ts](app.config.ts) reads to choose the CPU architectures. **Back up the signing keystore offline after the first build** (`npx eas-cli credentials`): Google Play must later use the same key, or Play can never update the sideloaded installs. The full release checklist is in [docs/PLAN.md](docs/PLAN.md#4-the-apk-build-and-release).
 
 ## Security baseline (already in the skeleton)
 
 - **Session storage:** the login session is kept in the Android Keystore / iOS Keychain, split into chunks. It is never in plain storage. On web it lives in `sessionStorage` and ends when the tab closes.
 - **App lock:** after 60 seconds in the background the app locks until the device's fingerprint, face or PIN unlocks it. A device with no screen lock is signed out instead.
 - **Screenshots:** screenshots and screen recording are blocked, and the recent-apps preview is blanked.
-- **No cloud backup:** Android backup of app data is turned off (`allowBackup: false`, and the keystore is excluded).
-- **Minimal permissions:** the app asks for as few Android permissions as possible; overlay and microphone permissions are blocked.
+- **No backup or transfer:** app data never leaves the phone by cloud backup or phone-to-phone transfer ([plugins/withNoBackup.js](plugins/withNoBackup.js)).
+- **Minimal permissions:** the release manifest holds only internet, biometrics and vibrate. SMS, accessibility, overlay, microphone, storage and install-packages permissions are blocked; the SMS and accessibility ones would also trigger Play Protect's sideloading block in South Africa.
 - **Sign-in:** uses PKCE, and a failed sign-in never reveals whether an email is registered.
 - **Roles:** come from the database, never from the device. The app's route guards only shape navigation; **row-level security on the server is the real control**.
 - **Secrets:** only the public URL and the publishable key ship in the app. No service-role key or other secret may ever be added to it.
