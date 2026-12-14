@@ -19,7 +19,10 @@ const buildArchs: Record<BuildProfile, string[]> = {
   production: ['armeabi-v7a', 'arm64-v8a', 'x86', 'x86_64'],
 };
 
-const BIOMETRIC_REASON = 'Face ID keeps your medical information locked when you are not using the app.';
+// Paste the ID that `npx eas-cli init` prints (it can't edit a TypeScript config itself). Not a secret.
+const EAS_PROJECT_ID = '';
+
+const BIOMETRIC_REASON ='Face ID keeps your medical information locked when you are not using the app.';
 
 export default ({ config }: ConfigContext): ExpoConfig => ({
   ...config,
@@ -98,4 +101,5 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
   experiments: {
     typedRoutes: true,
   },
+  ...(EAS_PROJECT_ID ? { extra: { ...config.extra, eas: { projectId: EAS_PROJECT_ID } } } : {}),
 });

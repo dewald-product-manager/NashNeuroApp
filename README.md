@@ -36,11 +36,14 @@ src/
 assets/brand/           Logo mark from the website
 plugins/                Config plugins (no backup or transfer of app data)
 app.config.ts           App config; build-profile-specific settings
-docs/                   Plan and design notes
+docs/                   PLAN.md (decisions, roadmap) and TESTING.md (test and install)
+supabase/migrations/    Database schema and row-level security
 research_notes/, reports/   The research behind the plan
 ```
 
 ## Getting started
+
+**[docs/TESTING.md](docs/TESTING.md)** walks through setting up a test backend and running the app in a browser, in Expo Go on a phone or tablet, and as the real APK installed by QR code.
 
 ```bash
 npm install
