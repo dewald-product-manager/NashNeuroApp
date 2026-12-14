@@ -5,7 +5,7 @@ _14 December 2026. The actionable summary of [the research report](../reports/Na
 **In one paragraph:**
 - Keep Expo, and ship one universal APK by QR code first.
 - Keep patient data in South Africa.
-- Don't rebuild what GoodX already does (booking, payments, issuing sick notes and scripts). The app's value is what no South African product offers: spine-specific intake, outcome scores, scan uploads and secure messaging filed into the record.
+- The app's value is what no South African product offers: spine-specific intake, outcome scores, scan uploads and secure messaging filed into the record. **The practice also chose (14 December 2026) to build booking, payments and the issuing of sick notes and scripts into the app**, rather than wait for GoodX, and to integrate with GoodX later. Issuing is built with the legal guardrails in D6.
 - Once the app holds health data, the practice is running a regulated health record, so governance and operations matter as much as features.
 - The slowest steps are paperwork, not code: start them this week.
 
@@ -15,18 +15,33 @@ _14 December 2026. The actionable summary of [the research report](../reports/Na
 |---|---|---|---|
 | D1 | **Framework** | **Keep Expo** (SDK 58, React Native 0.88, TypeScript) | Fits the team's TypeScript skills; one codebase covers Android phones, tablets, iOS later and the web. The needed security modules exist. Startup was the fastest of the frameworks compared in the only 2026 benchmark. Wrapped websites (PWA, TWA or Capacitor) can't protect patient data on the device. |
 | D2 | **Where patient data lives** | **South Africa.** Production runs on **self-hosted Supabase in AWS Cape Town**, with a named operations owner or partner. Development uses managed Supabase with **made-up data only**. | Sending health or children's data to a country without adequate protection may need the Regulator's **prior authorisation** (POPIA s57). The Regulator hasn't yet published its cross-border guidance. Managed Supabase has no African region, and a project's region can never change, so development data must never become production data. **Fallback:** AWS-native (Cognito + RDS + S3 in Cape Town). |
-| D3 | **GoodX** | **Complement, don't duplicate.** Link to myGC for booking and payments. Staff attach the app's PDF to the GoodX record until a partner API exists. | GoodX has no public API, FHIR/HL7 interface or webhooks; integration needs a partner agreement. National Health Act s17(2) makes any unauthorised link between systems an offence, so document the authorisation. |
+| D3 | **GoodX** | **Build in the app now, integrate later.** Booking, payment requests, sick notes and scripts live in the app's own database; reception marks forms "filed in GoodX" and attaches the PDFs by hand until a partner API exists. Each patient file has a `goodx_reference` for matching. | GoodX has no public API, FHIR/HL7 interface or webhooks; integration needs a partner agreement. National Health Act s17(2) makes any unauthorised link between systems an offence, so document the authorisation. |
 | D4 | **What the app leads with** | Spine-specific intake (the website's forms), outcome scores (once licensed), scan uploads, secure messaging, document exchange, pre-op and post-op education | No South African product offers these. |
 | D5 | **Forms** | Move the website's schemas (`shared/*.js`) into `packages/forms`, shared by the website and the app. The **server** makes the official PDF with a SHA-256 receipt, and every submission records its form version. | One set of rules in two places means the website and the app never drift apart. |
-| D6 | **Sick notes and prescriptions in v1** ⚖ | **GoodX (or an accredited e-script platform) issues them; the app delivers them:** a "ready" notice, the signed PDF, a record of dispatch, and a verification page reached by QR code that shows no diagnosis. **Schedule 5–6 scripts stay handwritten.** Issuing in the app only later, with an AES from an accredited provider (Altron/LAWtrust, TrustFactory or Impression Signatures). | E-prescriptions legally need an advanced electronic signature (AES; Regulation 33). Sick notes need a signature (Ethical Rule 16, BCEA s23), arguably an AES once electronic. HPCSA Rule 17(2) still requires handwritten Schedule 5–8 scripts. Building this in-house is where an app is most likely to break the law. |
+| D6 | **Sick notes and prescriptions** ⚖ | **Issued in the app, with guardrails enforced by the database** (migration `…000500`): reception drafts; only the named doctor, in an MFA session and after a fingerprint/PIN check, issues; every Rule 16 and Regulation 33 detail must be present and is frozen with a SHA-256 fingerprint; nothing is deleted, only cancelled with a reason; `verify_document(serial)` confirms a serial without the diagnosis. **Signature:** until an accredited AES provider (Altron/LAWtrust, TrustFactory or Impression Signatures) is connected, both print for a handwritten signature and the patient is told to collect them. An admin may switch sick notes to in-app e-signing after taking advice. Scripts become electronic only when the server's `aes_provider` is set, and **Schedule 5–8 always stay handwritten**. | E-prescriptions legally need an advanced electronic signature (AES; Regulation 33). Sick notes need a signature (Ethical Rule 16, BCEA s23), arguably an AES once electronic. HPCSA Rule 17(2) still requires handwritten Schedule 5–8 scripts. Building this in-house is where an app is most likely to break the law. |
 | D7 | **Messaging** | Secure messages in the app, never WhatsApp. Messages are filed into the record, triaged (clinical or admin), and show office hours and "not for emergencies, call 10177 or 112". Red-flag symptoms escalate to an in-person review. | The HPCSA calls WhatsApp "not desirable" for telehealth (Booklets 10 and 16). Every electronic communication must be filed in the record. |
-| D8 | **Consent and intake signatures** | An ordinary e-signature (drawn, or typed name) with a one-time PIN, a document hash and timestamps; the patient's agreement to sign electronically is in the terms | Valid under ECTA s13(2)–(3). A signed form isn't proof of informed consent (Booklet 4), so the doctor still records the discussion. |
-| D9 | **Reception dashboard** | A **separate web app** in the same repo, on its own address, behind staff MFA (`aal2`) and short idle timeouts. The in-app staff area stays a small view for clinicians. | Keeps staff-only code out of the patient APK; data-dense screens are easier on the web. |
+| D8 | **Consent and intake signatures** | An ordinary e-signature: a typed name confirmed with the phone's fingerprint, face or PIN, plus a server timestamp and a SHA-256 of the answers; the patient's agreement to sign electronically is in the form's signature statement | Valid under ECTA s13(2)–(3). A signed form isn't proof of informed consent (Booklet 4), so the doctor still records the discussion. |
+| D9 | **Reception dashboard** | **Built as the app's staff area** (behind staff MFA, `aal2`), which also runs in a browser through Expo web. Before Google Play, consider publishing it only as a web app on its own address so staff-only screens leave the patient APK. | Keeps staff-only code out of the patient APK; data-dense screens are easier on the web. |
 | D10 | **Accounts and ages** ⚖ | Under 12: a parent-managed proxy. 12–17: the teenager's own account; a parent sees it only with the teenager's recorded authorisation. Proxy access ends at 18. Staff verify guardianship. | POPIA s34–35; HPCSA Booklet 9 gives 12-year-olds and older access to their own records. |
 | D11 | **Over-the-air updates** | Only with code signing (Expo Production plan, Play phase). Until then: new APKs plus a minimum-version gate. | Unsigned updates would let anyone who takes over the Expo account push code to every patient's phone. |
 | D12 | **Marketing** | **None at launch.** Reminders are service messages only. | Marketing needs opt-in consent (POPIA s69; opt-out no longer counts since April 2025) and, since April 2026, registration under the Consumer Protection Act. |
 
 ## 2. Roadmap
+
+### Built so far (14 December 2026)
+
+Database (all access rules tested: `npm test`, 57 tests, no Docker needed):
+- profiles and roles (patient, staff, doctor, admin); staff data needs MFA (`aal2`); append-only audit log the patient can read;
+- patient files, account linking by reception, parent/child proxies, consents, POPIA requests;
+- the website's forms rebuilt as versioned templates (pre-consultation, enquiry, call-back) plus a 0–10 pain check-in; signed, hashed, never editable;
+- documents both ways (patient uploads wait in quarantine; clinician hold), a private storage bucket, secure messaging;
+- sick notes and prescriptions (D6); booking requests with free-slot search and no double booking; payment requests (Paystack, server-side, card details never in the app); reminders.
+
+App (patient): home with reminders, forms with prefill and the website's validation rules, typed-name + fingerprint signing, uploads, "My file" (sick notes, scripts, documents, pain trend), messages, booking, payments, details, privacy and access log.
+
+App (practice): today's dashboard, patient search and file, form inbox (copy details into the file, mark filed in GoodX), uploads to check, account linking, diary, messages, sick-note and prescription editors, assign forms, request payments, send documents, settings (hours, closed days, doctors, signing, MFA, roles).
+
+Not yet: live message updates, the minimum-version gate, kiosk mode, licensed outcome scores, the AES integration, the GoodX link.
 
 Timings are estimates for a one- or two-person team. **Real patient data waits for the end of Phase 1.**
 
@@ -118,20 +133,20 @@ Timings are estimates for a one- or two-person team. **Real patient data waits f
 
 ### Phase 3: communication, documents, kiosk (months 4–7)
 
-- [ ] **Secure messaging** (D7):
+- [ ] **Secure messaging** (D7). Built: threads with the practice, unread counts, staff inbox; messages load when a screen opens or is pulled down. Still to do:
   - live updates over Realtime **Broadcast** with authorization (the Postgres Changes stream doesn't apply RLS to deletes);
   - the answering clinician recorded on each message.
-- [ ] **Document exchange:**
+- [x] **Document exchange:**
   - documents from the practice, with a **clinician hold on sensitive results** (PAIA s61);
   - documents and scans from patients;
   - files viewed from the app's private cache, deleted after viewing and at sign-out.
-- [ ] **Delivery of GoodX-issued sick notes and scripts** (D6), with a verification page.
-- [ ] **Push notifications with no health details**:
+- [x] **Sick notes and scripts issued in the app** (D6). Still to do: a public verification page reached by QR code (the `verify_document` function is ready).
+- [ ] **Push notifications with no health details** (local reminder notifications already use generic text only):
   - Examples: "You have a new message from the practice", "a form is due".
   - Details load in the app after unlock.
-- [ ] **Service reminders** GoodX doesn't send: forms due, outcome-score check-ins, pre-op checklists, documents ready.
+- [x] **Service reminders** GoodX doesn't send: forms due, outcome-score check-ins, pre-op checklists, documents ready. Built as in-app reminders created by the database (appointments, forms assigned, payment requests, sick notes and scripts issued), shown on the phone as notifications with generic text.
 - [ ] **Licensed outcome scores** and procedure education (risks and benefits stated; no testimonials or "best surgeon" claims).
-- [ ] **"My data":**
+- [ ] **"My data":** Built: the access log, consents, and requests for a copy, a correction, deletion or an objection, each due within 30 days. Still to do: an automatic export of the copy.
   - a copy of everything held, including who has accessed it;
   - correction requests (free, answered within 30 days);
   - account deletion, which removes the app account but **restricts and annotates** the clinical record, which must be kept (§6).
@@ -164,7 +179,7 @@ Timings are estimates for a one- or two-person team. **Real patient data waits f
 - [ ] **TestFlight, then the App Store** (Unlisted is an option).
 - [ ] **Until iOS ships:** iPhone patients can use a home-screen web app.
 - [ ] **GoodX partner API**, if granted (D3).
-- [ ] **In-app issuing of sick notes and scripts** with an accredited AES, if the practice wants it (D6).
+- [ ] **Accredited AES** for sick notes and scripts (D6): sign the frozen PDF through the provider's API in an Edge Function, then set `aes_provider`.
 
 ## 3. Security baseline (target: OWASP MASVS L2 + privacy)
 

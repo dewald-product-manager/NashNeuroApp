@@ -5,44 +5,66 @@ There are four ways to run the app. Each step up gets closer to what patients wi
 | | Where it runs | Needs | Good for |
 |---|---|---|---|
 | **1. Checks** | This computer | Nothing | Catching code and configuration errors |
-| **2. Browser** | This computer | Test backend (§0) | Quick look at screens and sign-in |
+| **2. Browser** | This computer | Test backend (§0) | Quick look at screens, and the practice's screens on a big screen |
 | **3. Expo Go** | Your Android phone or tablet | Test backend, the free Expo Go app | Real touch, rotation, fingerprint lock, screenshot blocking |
 | **4. The APK** | Any Android phone or tablet | Test backend, Expo account | Exactly what patients install: permissions, no-backup rules, build size |
 
 > **Made-up data only.** The test backend is a managed Supabase project outside South Africa. Never put real patient information into it (see [PLAN.md](PLAN.md), decision D2).
 
-## 0. Set up a test backend (once, about 10 minutes)
+## 0. Set up a test backend (once, about 20 minutes)
 
 1. Create a free project at [supabase.com](https://supabase.com). Any region is fine for testing.
-2. In the project's **SQL Editor**, run [supabase/migrations/20261214000000_profiles.sql](../supabase/migrations/20261214000000_profiles.sql). It creates the `profiles` table, its row-level security and the profile that is created at first sign-up.
-3. Under **Authentication → Users → Add user**, create two test accounts, each with **Auto Confirm User** ticked:
-   - `patient.test@example.com`
-   - `staff.test@example.com`
-4. Make the second one staff, in the SQL Editor:
+2. In the project's **SQL Editor**, run each file in [supabase/migrations/](../supabase/migrations/) **one at a time, in name order** (the second adds the `doctor` role, which must be saved before the third can use it):
+   `20261214000000_profiles` → `…000100_doctor_role` → `…000200_core` → `…000300_forms` → `…000400_documents_messages` → `…000500_certificates_prescriptions` → `…000600_booking_payments_reminders`.
+   With the Supabase CLI instead: `supabase link` then `supabase db push`.
+3. Under **Authentication → Users → Add user**, create four test accounts, each with **Auto Confirm User** ticked:
+   `patient.test@example.com`, `reception.test@example.com`, `doctor.test@example.com`, `admin.test@example.com`.
+4. Give them roles and set up the practice, in the SQL Editor:
    ```sql
-   update public.profiles
-   set role = 'staff', full_name = 'Test Reception'
-   where id = (select id from auth.users where email = 'staff.test@example.com');
+   update public.profiles p set role = r.role::public.app_role, full_name = r.name
+   from (values
+     ('reception.test@example.com', 'staff',   'Test Reception'),
+     ('doctor.test@example.com',    'doctor',  'Dr Test Doctor'),
+     ('admin.test@example.com',     'admin',   'Test Admin'),
+     ('patient.test@example.com',   'patient', 'Thandi Test')
+   ) as r(email, role, name)
+   where p.id = (select id from auth.users u where u.email = r.email);
 
-   update public.profiles
-   set full_name = 'Thandi Test'
-   where id = (select id from auth.users where email = 'patient.test@example.com');
+   -- The doctor's details for sick notes and prescriptions (made up).
+   insert into public.practitioners (profile_id, full_name, initials, surname, qualifications, hpcsa_number)
+   select id, 'Dr Test Doctor', 'T', 'Doctor', 'MBChB, FCS (SA) Neurosurg', 'MP 0000000'
+   from auth.users where email = 'doctor.test@example.com';
+
+   -- Consulting hours: weekdays 08:00-13:00.
+   insert into public.availability (weekday, start_time, end_time)
+   select d, '08:00', '13:00' from generate_series(1, 5) d;
    ```
-5. Under **Project Settings → API keys**, copy the **project URL** and the **publishable key**. Never use the secret or `service_role` key.
-6. In the repo:
+5. **Staff sign-in needs a second step.** Each staff account is asked, at first sign-in, to set up an authenticator app (Google or Microsoft Authenticator) and then type its 6-digit code. To skip this for a quick look only, run `update public.app_settings set require_staff_mfa = false;` and switch it back on afterwards.
+6. Under **Project Settings → API keys**, copy the **project URL** and the **publishable key**. Never use the secret or `service_role` key in the app.
+7. In the repo:
    ```bash
    cp .env.example .env.local
    # put the URL and publishable key into .env.local
    ```
+8. **Payments (optional).** Create a free Paystack test account, then deploy the two server functions with its *test* secret key:
+   ```bash
+   supabase functions deploy payments-checkout
+   supabase functions deploy payments-webhook --no-verify-jwt
+   supabase secrets set PAYSTACK_SECRET_KEY=sk_test_... PAYMENT_RETURN_URL=https://example.com/paid
+   ```
+   In Paystack's dashboard, set the webhook URL to `https://YOUR-PROJECT.supabase.co/functions/v1/payments-webhook`. Pay with Paystack's test cards. Without this step, "Pay now" shows a polite error; reception can still mark payments taken at the desk.
 
 ## 1. Automated checks
 
 ```bash
 npm install
-npm run typecheck   # TypeScript
+npm run typecheck   # TypeScript (app and tests)
 npm run lint        # ESLint
 npm run doctor      # Expo's 20 project checks
+npm test            # 57 tests: the form rules, and every database access rule
 ```
+
+`npm test` runs the real migrations in PGlite, a copy of Postgres that runs inside Node, so it needs no Docker and no internet. It signs in as patients, reception, the doctor and an admin, with and without MFA, and checks what each can see and change: other patients' records, unsigned drafts, the audit log, double bookings, payment amounts and more. Run it after any change to `supabase/migrations/`.
 
 ## 2. In the browser
 
@@ -103,21 +125,47 @@ npm run build:preview
 
 ## What to test
 
+**Basics**
+
 | Check | Expected |
 |---|---|
 | Start with no `.env.local` / no EAS variables | A "Not configured" screen, not a crash |
 | Sign in with a wrong password | "That email and password do not match…", the same for a wrong email |
-| Sign in as `patient.test@example.com` | Tabs: Home ("Hello, Thandi"), Forms, Documents, Messages, Profile |
-| Sign in as `staff.test@example.com` | Tabs: Dashboard, Patients, Submissions |
 | Go to the home screen for **more than 60 seconds**, then return | "Locked"; fingerprint/PIN unlocks |
-| Leave for less than 60 seconds | No lock |
-| **Sign out** on the lock screen, then sign in again | No lock screen straight after signing in |
 | A phone with **no screen lock** set, after 60 s away | Signed out instead of locked |
-| Take a screenshot (phone/APK) | Blocked, or a black image |
-| Recent-apps view | App preview is blank |
-| Rotate a tablet, at both 8" and 11" | Layout follows; no restart; content keeps a readable width |
-| Phone text size at maximum (Settings → Display) | Text grows; nothing cut off |
-| APK only: Settings → Apps → NashNeuroSpine → Permissions | No permissions to grant (internet and biometrics are automatic) |
-| Profile → Sign out | Back to sign-in |
+| Take a screenshot (phone/APK) | Blocked, or a black image; the recent-apps preview is blank |
+| Rotate a tablet, at both 8" and 11"; phone text size at maximum | Layout follows; content keeps a readable width; nothing cut off |
+
+**Patient** (`patient.test@example.com`)
+
+| Check | Expected |
+|---|---|
+| First sign-in | Home asks to **link the account**. Send the request with made-up details (ID `8001015009087`, born 01/01/1980) |
+| Before linking: Forms → *Request a call back* | Sends; gets a reference. Messages and booking say they open after linking |
+| Reception links the account (below), then pull down on Home | Reminders and actions appear; the call-back form now shows under Forms → Sent |
+| Forms → *Pre-consultation form* | Name and ID are filled in; a wrong ID number or a date of birth that doesn't match it is flagged in the website's words |
+| Send it | Asks for the fingerprint/PIN to sign; shows a reference (NNS-…) |
+| Home → Send a scan or document | Uploads; shows "Being checked" under My file until reception accepts it |
+| Home → Pain check-in, twice | My file → Pain over time shows the bars |
+| Book an appointment | Free times from the consulting hours; after requesting, the time disappears for everyone |
+| Messages → New message | Arrives in reception's Messages tab; replies show here |
+| Profile → Privacy and my data | Consents, requests, and a list of when the practice opened the file |
+
+**Practice** (`reception.test@…`, then `doctor.test@…`, then `admin.test@…`)
+
+| Check | Expected |
+|---|---|
+| First staff sign-in | "Confirm it is you": set up the authenticator, type the code; then the Today dashboard |
+| Today → Accounts to link | Thandi's request, with any file that has the same ID number or surname; link to it or create a new file |
+| Today → Uploads to check | Open the file, then Accept or Reject |
+| Forms tab → a form | All answers, the signature and its fingerprint; *Copy details into the patient file*; *Mark as filed in GoodX* |
+| Diary | Confirm the patient's request: the patient gets a reminder for the day before |
+| Patient → Sick note, as reception | Draft saves; "only the doctor can issue" |
+| The same note, as the doctor | **Sign and issue** asks for the fingerprint/PIN; by default it prints for a handwritten signature and the patient sees "Collect at the practice" |
+| Admin → Practice settings → Sick notes: *Sign in the app*; issue another note | The patient can now open it and save it as a PDF |
+| Patient → Prescription with a Schedule 6 line and no quantity in words | Refused |
+| Any prescription | Needs the patient's address, ID number, date of birth and sex in the file first; then prints for a handwritten signature (no AES provider connected) |
+| Patient → Request a payment | The patient sees it under Payments (paying needs step 0.8) |
+| Sign in as reception **without** MFA (if switched off), then on again | With MFA required, an unverified staff session sees no patient data at all |
 
 Report problems with the device model, Android version, and whether it was the browser, Expo Go or the APK.
