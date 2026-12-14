@@ -7,7 +7,7 @@ import { useAuth } from '@/providers/AuthProvider';
 import { colors } from '@/theme';
 
 export default function Index() {
-  const { loading, session, isStaff } = useAuth();
+  const { loading, session, isStaff, staffVerified } = useAuth();
 
   if (!env.isConfigured) {
     return (
@@ -29,7 +29,8 @@ export default function Index() {
   }
 
   if (!session) return <Redirect href="/sign-in" />;
-  return <Redirect href={isStaff ? '/dashboard' : '/home'} />;
+  if (isStaff) return <Redirect href={staffVerified ? '/dashboard' : '/mfa'} />;
+  return <Redirect href="/home" />;
 }
 
 const styles = StyleSheet.create({

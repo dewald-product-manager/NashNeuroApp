@@ -1,22 +1,31 @@
-import { Tabs } from 'expo-router';
+import { Stack } from 'expo-router';
 
-import { tabIcon as icon } from '@/components/TabIcon';
 import { colors } from '@/theme';
 
+/** The patient's side of the app: the tabs, and the screens that open over them. */
 export default function PatientLayout() {
   return (
-    <Tabs
+    <Stack
       screenOptions={{
-        headerShown: false,
-        tabBarActiveTintColor: colors.ink,
-        tabBarInactiveTintColor: colors.slate,
+        headerTintColor: colors.ink,
+        headerStyle: { backgroundColor: colors.surface },
+        headerTitleStyle: { color: colors.text },
+        headerBackButtonDisplayMode: 'minimal',
       }}
     >
-      <Tabs.Screen name="home" options={{ title: 'Home', tabBarIcon: icon('home-outline') }} />
-      <Tabs.Screen name="forms" options={{ title: 'Forms', tabBarIcon: icon('document-text-outline') }} />
-      <Tabs.Screen name="documents" options={{ title: 'Documents', tabBarIcon: icon('folder-open-outline') }} />
-      <Tabs.Screen name="messages" options={{ title: 'Messages', tabBarIcon: icon('chatbubbles-outline') }} />
-      <Tabs.Screen name="profile" options={{ title: 'Profile', tabBarIcon: icon('person-circle-outline') }} />
-    </Tabs>
+      <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
+      <Stack.Screen name="form/[slug]" options={{ title: 'Form' }} />
+      <Stack.Screen name="thread/[id]" options={{ title: 'Message' }} />
+      <Stack.Screen name="new-message" options={{ title: 'New message' }} />
+      <Stack.Screen name="appointments" options={{ title: 'Appointments' }} />
+      <Stack.Screen name="book" options={{ title: 'Book an appointment' }} />
+      <Stack.Screen name="payments" options={{ title: 'Payments' }} />
+      <Stack.Screen name="sick-note/[id]" options={{ title: 'Sick note' }} />
+      <Stack.Screen name="prescription/[id]" options={{ title: 'Prescription' }} />
+      <Stack.Screen name="upload" options={{ title: 'Send a document' }} />
+      <Stack.Screen name="link" options={{ title: 'Link your account' }} />
+      <Stack.Screen name="my-details" options={{ title: 'My details' }} />
+      <Stack.Screen name="privacy" options={{ title: 'Privacy and my data' }} />
+    </Stack>
   );
 }

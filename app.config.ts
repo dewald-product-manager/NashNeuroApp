@@ -80,6 +80,10 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
     ['expo-secure-store', { configureAndroidBackup: false }],
     ['expo-local-authentication', { faceIDPermission: BIOMETRIC_REASON }],
     'expo-font',
+    'expo-web-browser',
+    'expo-sharing',
+    // Local reminders only: no push service, so no Firebase project or push token.
+    ['expo-notifications', { color: '#34379C' }],
     './plugins/withNoBackup',
     [
       'expo-build-properties',

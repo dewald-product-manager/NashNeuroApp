@@ -5,13 +5,15 @@ import { colors, minTouchTarget, radius, spacing } from '@/theme';
 type Props = {
   label: string;
   onPress: () => void;
-  variant?: 'primary' | 'secondary';
+  variant?: 'primary' | 'secondary' | 'danger';
   busy?: boolean;
   disabled?: boolean;
+  /** Only as wide as its label, for buttons inside a row. */
+  compact?: boolean;
 };
 
-export function Button({ label, onPress, variant = 'primary', busy = false, disabled = false }: Props) {
-  const primary = variant === 'primary';
+export function Button({ label, onPress, variant = 'primary', busy = false, disabled = false, compact = false }: Props) {
+  const primary = variant !== 'secondary';
   return (
     <Pressable
       accessibilityRole="button"
@@ -21,7 +23,8 @@ export function Button({ label, onPress, variant = 'primary', busy = false, disa
       onPress={onPress}
       style={({ pressed }) => [
         styles.base,
-        primary ? styles.primary : styles.secondary,
+        variant === 'primary' ? styles.primary : variant === 'danger' ? styles.danger : styles.secondary,
+        compact && styles.compact,
         (disabled || busy) && styles.disabled,
         pressed && styles.pressed,
       ]}
@@ -45,6 +48,8 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   primary: { backgroundColor: colors.ink },
+  danger: { backgroundColor: colors.danger },
+  compact: { minWidth: 0, paddingHorizontal: spacing.md },
   secondary: { backgroundColor: colors.white, borderWidth: 1, borderColor: colors.stone },
   disabled: { opacity: 0.5 },
   pressed: { opacity: 0.85 },
