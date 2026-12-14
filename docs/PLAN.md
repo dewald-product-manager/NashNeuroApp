@@ -1,179 +1,290 @@
 # NashNeuroSpine app: plan
 
-_14 December 2026. Based on the research in [reports/NashNeuroSpine patient app research.md](../reports/NashNeuroSpine%20patient%20app%20research.md) and the notes in [research_notes/](../research_notes/NashNeuroSpine%20patient%20app%20research/). Where this plan states a legal point, it is research, not legal advice: the practice's attorney or indemnity insurer should confirm the items marked ⚖._
+_14 December 2026. The actionable summary of [the research report](../reports/NashNeuroSpine%20patient%20app%20research.md), which holds the evidence and sources; the notes are in [research_notes/](../research_notes/NashNeuroSpine%20patient%20app%20research/). Legal points are research, not legal advice: the practice's attorney or indemnity insurer should confirm the items marked ⚖._
+
+**In one paragraph:**
+- Keep Expo, and ship one universal APK by QR code first.
+- Keep patient data in South Africa.
+- Don't rebuild what GoodX already does (booking, payments, issuing sick notes and scripts). The app's value is what no South African product offers: spine-specific intake, outcome scores, scan uploads and secure messaging filed into the record.
+- Once the app holds health data, the practice is running a regulated health record, so governance and operations matter as much as features.
+- The slowest steps are paperwork, not code: start them this week.
 
 ## 1. Decisions
 
 | # | Decision | Recommendation | Why |
 |---|---|---|---|
-| D1 | **App framework** | **Keep Expo** (SDK 58, React Native 0.88, TypeScript) | Fits the team's TypeScript skills. One codebase covers Android phones, tablets, iOS later and the web. The security modules the app needs exist, and startup was the fastest of the frameworks compared in the only 2026 benchmark. A wrapped website (PWA or TWA) cannot protect patient data on the device. |
-| D2 | **Where patient data lives** | **In South Africa.** Production runs on self-hosted Supabase in AWS Cape Town (af-south-1). Development uses a managed Supabase project with **made-up data only**. | Sending health data to a country without adequate protection needs the Information Regulator's **prior authorisation** (POPIA s57(1)(d)), and South Africa has no list of "adequate" countries. Managed Supabase has no African region. GoodX itself hosts in South Africa. The app's code stays the same either way. **Fallback** if running servers is too much work: AWS-native (Cognito + RDS + S3 in Cape Town). |
-| D3 | **GoodX** | **Complement it, don't duplicate it.** Link patients to the practice's GoodX **myGC** for booking, demographics and payments. Staff attach the app's form PDFs to the GoodX record by hand until GoodX offers an integration. | GoodX already covers booking, demographics, payments, e-consent, e-scripts and sick-note sharing. GoodX has no public API or webhooks, so integration needs a partner agreement. |
-| D4 | **What the app leads with** | Spine-specific forms (from the website), scan and document upload, secure messaging, a document vault, reminders, and later outcome scores over time | These are the gaps no South African practice app fills. |
-| D5 | **Forms** | Move the website's form schemas (`shared/*.js`) into a shared package used by **both** the website and the app. The **server** makes the official PDF, with a hash and timestamp. | One set of rules in two places means the website and the app never drift apart. Every submission records the form version it was made with. |
-| D6 | **Sick notes** ⚖ | Issued in the app using all 10 required fields (HPCSA Ethical Rule 16), signed with an **advanced electronic signature (AES)** | Rule 16 and the employment law on sick notes (BCEA s23) require a "signature". For an electronic document, the electronic-signature law (ECTA s13(1)) arguably then requires an AES. |
-| D7 | **Prescriptions** ⚖ | Schedules 0–4: electronic, with an AES (Regulation 33). **Schedules 5–6** (for example opioids and some nerve-pain medicines): **keep handwritten scripts** until the HPCSA clarifies. | Regulation 33 allows e-scripts only with an AES; a drawn or typed signature does not count. HPCSA Rule 17(2) still requires a handwritten original for Schedules 5–8. |
-| D8 | **AES provider** | Get quotes from the three accredited providers: Altron Security (LAWtrust), TrustFactory and Impression Signatures | Only an accredited provider can supply a legally recognised AES. |
-| D9 | **Messaging** | Secure messages in the app, never WhatsApp. The screen says clearly "not for emergencies". | The HPCSA treats WhatsApp as social media and discourages using it with patients. Every message is filed in the patient's record. |
-| D10 | **Consent and intake signatures** | An ordinary electronic signature (drawn, or typed name) plus a one-time PIN, a document hash and timestamps | Valid under ECTA s13(2)–(3). HPCSA Booklet 4 says a signed form is not proof of informed consent, so the doctor still records the consent discussion. |
-| D11 | **Over-the-air updates** | Use them only with **code signing**, which needs the Expo Production plan. Until then, ship new APKs with an in-app minimum-version check. | Without code signing, anyone who takes over the Expo account could push code to every patient's phone. |
-| D12 | **Staff dashboard** | v1: inside the app (tablets at reception) and its web build. Later: a separate web app in the same repo. | Staff screens never reach patients' phones once separated. Row-level security on the server protects data in either case. |
+| D1 | **Framework** | **Keep Expo** (SDK 58, React Native 0.88, TypeScript) | Fits the team's TypeScript skills; one codebase covers Android phones, tablets, iOS later and the web. The needed security modules exist. Startup was the fastest of the frameworks compared in the only 2026 benchmark. Wrapped websites (PWA, TWA or Capacitor) can't protect patient data on the device. |
+| D2 | **Where patient data lives** | **South Africa.** Production runs on **self-hosted Supabase in AWS Cape Town**, with a named operations owner or partner. Development uses managed Supabase with **made-up data only**. | Sending health or children's data to a country without adequate protection may need the Regulator's **prior authorisation** (POPIA s57). The Regulator hasn't yet published its cross-border guidance. Managed Supabase has no African region, and a project's region can never change, so development data must never become production data. **Fallback:** AWS-native (Cognito + RDS + S3 in Cape Town). |
+| D3 | **GoodX** | **Complement, don't duplicate.** Link to myGC for booking and payments. Staff attach the app's PDF to the GoodX record until a partner API exists. | GoodX has no public API, FHIR/HL7 interface or webhooks; integration needs a partner agreement. National Health Act s17(2) makes any unauthorised link between systems an offence, so document the authorisation. |
+| D4 | **What the app leads with** | Spine-specific intake (the website's forms), outcome scores (once licensed), scan uploads, secure messaging, document exchange, pre-op and post-op education | No South African product offers these. |
+| D5 | **Forms** | Move the website's schemas (`shared/*.js`) into `packages/forms`, shared by the website and the app. The **server** makes the official PDF with a SHA-256 receipt, and every submission records its form version. | One set of rules in two places means the website and the app never drift apart. |
+| D6 | **Sick notes and prescriptions in v1** ⚖ | **GoodX (or an accredited e-script platform) issues them; the app delivers them:** a "ready" notice, the signed PDF, a record of dispatch, and a verification page reached by QR code that shows no diagnosis. **Schedule 5–6 scripts stay handwritten.** Issuing in the app only later, with an AES from an accredited provider (Altron/LAWtrust, TrustFactory or Impression Signatures). | E-prescriptions legally need an advanced electronic signature (AES; Regulation 33). Sick notes need a signature (Ethical Rule 16, BCEA s23), arguably an AES once electronic. HPCSA Rule 17(2) still requires handwritten Schedule 5–8 scripts. Building this in-house is where an app is most likely to break the law. |
+| D7 | **Messaging** | Secure messages in the app, never WhatsApp. Messages are filed into the record, triaged (clinical or admin), and show office hours and "not for emergencies, call 10177 or 112". Red-flag symptoms escalate to an in-person review. | The HPCSA calls WhatsApp "not desirable" for telehealth (Booklets 10 and 16). Every electronic communication must be filed in the record. |
+| D8 | **Consent and intake signatures** | An ordinary e-signature (drawn, or typed name) with a one-time PIN, a document hash and timestamps; the patient's agreement to sign electronically is in the terms | Valid under ECTA s13(2)–(3). A signed form isn't proof of informed consent (Booklet 4), so the doctor still records the discussion. |
+| D9 | **Reception dashboard** | A **separate web app** in the same repo, on its own address, behind staff MFA (`aal2`) and short idle timeouts. The in-app staff area stays a small view for clinicians. | Keeps staff-only code out of the patient APK; data-dense screens are easier on the web. |
+| D10 | **Accounts and ages** ⚖ | Under 12: a parent-managed proxy. 12–17: the teenager's own account; a parent sees it only with the teenager's recorded authorisation. Proxy access ends at 18. Staff verify guardianship. | POPIA s34–35; HPCSA Booklet 9 gives 12-year-olds and older access to their own records. |
+| D11 | **Over-the-air updates** | Only with code signing (Expo Production plan, Play phase). Until then: new APKs plus a minimum-version gate. | Unsigned updates would let anyone who takes over the Expo account push code to every patient's phone. |
+| D12 | **Marketing** | **None at launch.** Reminders are service messages only. | Marketing needs opt-in consent (POPIA s69; opt-out no longer counts since April 2025) and, since April 2026, registration under the Consumer Protection Act. |
 
-## 2. Phased roadmap
+## 2. Roadmap
 
-### Phase 0: foundations (start now; the practice's tasks have long lead times)
+Timings are estimates for a one- or two-person team. **Real patient data waits for the end of Phase 1.**
+
+### Phase 0: identity and governance (weeks 0–4; start now)
 
 **The practice**
 
-- [ ] Register the **Information Officer** with the Information Regulator (the head of the practice by default), and check the **PAIA manual** is current.
-- [ ] Apply for a **D-U-N-S number** (can take up to 28 days). The Google Play organization account, Android developer verification (global in 2027) and Apple all need it.
-- [ ] Open a **Google Play Console organization account** (US$25). Medical apps must come from an organization, and the account also handles developer verification for the sideloaded APK.
-- [ ] Get **AES quotes** (D8) and ask the indemnity insurer about e-signed sick notes and scripts ⚖.
-- [ ] Contact **GoodX** (account manager / head office, Pretoria) about a partner API and importing documents, and about myGC deep links.
-- [ ] Sign **operator agreements** (POPIA s20–21) with every vendor that handles patient data: hosting (AWS/Supabase), Expo (push), email and SMS providers.
-- [ ] Approve a **privacy notice** and **terms**, including consent to sign electronically and how messaging works.
-- [ ] Decide the **minors policy**: a child of 12 or over may consent to treatment and see their own records, and a parent of a child under 16 needs the child's written authorisation (HPCSA Booklet 9).
+- [ ] **D-U-N-S number** (free; can take up to 28 days). It gates Google Play, Android developer verification and Apple.
+- [ ] **Google Play Console organization account** (US$25). Register the package name and the signing key's SHA-256 for **developer verification**, which goes global in 2027.
+- [ ] **Expo organization account** with two-factor sign-in.
+- [ ] **Information Officer** registered on the Information Regulator's eServices portal. **PAIA manual** current. **Personal information impact assessment** started.
+- [ ] **Hosting decision** (D2) and an **operations owner** for the production backend.
+- [ ] **Operator agreements** (POPIA s21) drafted with the cloud host, Expo (push), the email and SMS providers, GoodX and the backup vendor. Each must report breaches immediately.
+- [ ] **GoodX:**
+  - Which myGC features are enabled?
+  - Do GoodX e-scripts carry an accredited AES?
+  - Where is the GoodX cloud hosted?
+  - What would a partner API cost?
+- [ ] **Indemnity insurer or HPCSA:** may Schedule 5–6 scripts be issued electronically? ⚖
+- [ ] **Outcome-score licences** requested:
+  - Oswestry Disability Index: Mapi Research Trust.
+  - Neck Disability Index: its author, Howard Vernon.
+  - EQ-5D: register with EuroQol.
+- [ ] **Practice-name check** under HPCSA Rule 5 for the "NashNeuroSpine" trading name ⚖.
 
 **Engineering**
 
-- [x] Expo skeleton, security baseline, APK/AAB build profiles (done; see README).
-- [ ] `npx eas-cli login`, `eas init`. Make the **first sideload build** and **back up the signing keystore offline** (`eas credentials`). The same key must later become the Play app signing key, or Play can never update sideloaded installs.
-- [ ] Database schema with row-level security on every table: `profiles`, `patients`, `staff`, `form_templates` (versioned), `form_submissions`, `documents`, `messages`, `reminders`, `audit_log` (append-only).
-- [ ] Staff **MFA** (authenticator app, free) **enforced in the database**: staff policies require the session's assurance level `aal2`.
-- [ ] **Automated row-level security tests**: as each role, try to read and write every table.
-- [ ] Turn on Supabase Pro's leaked-password check, session time limits and inactivity timeout.
-- [ ] Set up the production stack in **AWS Cape Town** (D2), with backups, point-in-time recovery and monitoring.
+- [x] Expo skeleton, security baseline, APK and Play build profiles (see [README](../README.md)).
+- [ ] First `sideload` build. **Back up the keystore offline** and register its fingerprint (above).
 
-### Phase 1: pilot (forms and profiles); sideloaded APK to staff and about 20 patients
+### Phase 1: foundations (weeks 2–10)
 
-- [ ] **Onboarding:** the patient scans a QR code at the practice or in an SMS/email, installs the APK, and registers with email and a one-time PIN. Their **profile is created on first login**. Staff **verify identity** (SA ID number or passport plus the appointment) before linking the profile to the patient's file.
-- [ ] **Forms:** move the website's intake, enquiry and call-back schemas into the shared package. Render them natively (two columns on tablets). Save drafts on the device, encrypted. Sign by drawn signature or typed name with a one-time PIN. Accept uploads (PDF, images, DICOM) with file-type checks, quarantined before scanning.
-- [ ] **Staff:** dashboard, patient list, invite and verify, review a submission, generate the PDF on the server, mark it "filed in GoodX".
-- [ ] **Push notifications** carry **no health details** ("You have a new message from the practice"); the details load inside the app after unlock.
-- [ ] **Security hardening:**
-  - [ ] Tie the fingerprint/PIN lock to a key in the keystore (SecureStore `requireAuthentication`). Today it is screen-level only.
-  - [ ] Play Integrity checked on the server.
-  - [ ] Short-lived signed file links (60–300 s).
-  - [ ] Audit log of every read and write of patient data.
-- [ ] **Updates:** the server publishes a minimum app version; older apps show a blocking "Update" screen that opens the download page.
-- [ ] **Distribution page:** `patients.nashneurospine.co.za/app` with the QR code, the SHA-256 checksum and step-by-step install help for "install unknown apps".
-- [ ] **Before the pilot:** MobSF scan of the release APK, row-level security tests passing, a check of the release manifest (permissions), a 16 KB page-alignment check, and testing on the device set in §5.
+- [ ] **Monorepo:**
+  - `packages/forms`: the website's schemas and validation.
+  - `apps/mobile`: this app.
+  - `apps/staff-web`: the reception dashboard (D9).
+- [ ] **Production backend in South Africa** with backups, point-in-time recovery, monitoring and a written runbook.
+- [ ] **Schema, all with row-level security:**
+  - profiles and patients;
+  - account links (staff-verified);
+  - proxies (D10);
+  - versioned form templates and submissions;
+  - documents;
+  - messages;
+  - reminders;
+  - consent records;
+  - POPIA requests;
+  - an **append-only audit log** of every view and change.
 
-### Phase 2: documents and communication
+  Entries are versioned with **no hard delete** (Booklet 9, National Health Act s17).
+- [ ] **Row-level security test suite** (pgTAP): every role × every table, read and write. Security Advisor clean.
+- [ ] **Storage:**
+  - Private buckets, keyed to each patient's path.
+  - Uploads land in a **quarantine bucket** until an external virus scanner (ClamAV) passes them.
+  - Signed links last **60–300 seconds** and are never logged.
+- [ ] **Sign-in:**
+  - Email one-time PIN for patients.
+  - **Authenticator-app MFA enforced in the database (`aal2`)** for staff.
+  - Leaked-password check and session limits (Supabase Pro).
+- [ ] **Fingerprint/PIN lock tied to a keystore key.** Today it is screen-level only.
+- [ ] **Onboarding records:** a versioned privacy notice (POPIA s18), telehealth consent (Booklet 10) and an unticked opt-in for practice news, with the version each patient acknowledged.
+- [ ] **Adaptive shell:** window classes; bottom tabs on phones, a navigation rail on tablets (§5).
+- [ ] **CI checks:** typecheck, lint, `expo-doctor`, `npm audit`, mobsfscan, row-level security tests.
 
-- [ ] **Document vault:** reports, letters and results from the practice. Patients upload their own documents and scans.
-- [ ] **Secure messaging** with the practice, with office hours and an emergency notice. Every thread is filed in the patient's record.
-- [ ] **Reminders:** appointments, forms due, pre-op and post-op instructions. These are not marketing under POPIA s69; any marketing needs opt-in consent, and Consumer Protection Act registration since April 2026.
-- [ ] **Sick notes** with an AES (D6), including a "fit for light duties" option and a verification code an employer can check.
-- [ ] **Data subject rights in the app:** download "everything the practice holds about me", request a correction (free, answered within 30 days), and delete the account (in the app and on the web).
+**Gate:** all row-level security tests pass for every role, on the South African backend.
 
-### Phase 3: prescriptions, outcome scores, kiosk tablets, Google Play
+### Phase 2: forms MVP and QR pilot (weeks 8–16)
 
-- [ ] **Prescriptions,** Schedules 0–4, with an AES (D7). All Regulation 33 fields; patient ID number, address, age and sex; diagnosis only with consent.
-- [ ] **Outcome scores:** Oswestry Disability Index (licence from Mapi), Neck Disability Index (permission from its author), EQ-5D (register with EuroQol). **Get the licences first.**
-- [ ] **Clinic kiosk tablet:** Android Enterprise "dedicated device" through an MDM (ManageEngine is free for up to 25 devices; Scalefusion or Hexnode cost about US$2 per device per month). The app resets after every submission or after idle time, with a warning and an "I need more time" button, and leaves no data on the tablet.
-- [ ] **Google Play:**
-  - [ ] Organization account, Health apps declaration and Data safety form ("Health info").
-  - [ ] A public privacy-policy page, a "not a medical device" disclaimer, and account deletion.
-  - [ ] Target API 36.
-  - [ ] **Upload the existing signing key** as the Play app signing key (PEPK) **before** the first production rollout.
+- [ ] **Intake from the shared schema:**
+  - Native rendering, two columns on tablets.
+  - Prefilled from the profile.
+  - Encrypted drafts on phones.
+  - Typed-name or drawn signature with a one-time PIN.
+  - Uploads (PDF, images, DICOM) with file-type checks.
+- [ ] **Server PDF** with a SHA-256 receipt.
+- [ ] **Staff web dashboard v1:**
+  - intake queue;
+  - PDF download for GoodX;
+  - **account linking** (SA ID number plus confirmation at reception);
+  - minimum app version.
+- [ ] **Download page** at `patients.nashneurospine.co.za/app`: QR code, SHA-256 and certificate fingerprint, and install help.
+- [ ] **Minimum-version gate:** old builds show a blocking "Update" screen.
+- [ ] **Pilot:** staff first, then a small group of patients. The reception tablet runs in screen pinning, supervised.
 
-### Phase 4: iOS and integration
+**Gate:**
+- MobSF scan clean.
+- Manual OWASP MASTG L2 checks passed.
+- Release checks green: signature, 16 KB alignment, permissions (§4).
 
-- [ ] **iOS:** Apple Developer Program as an organization (US$99 a year; health apps must come from a legal entity), then TestFlight, then the App Store (unlisted is an option).
-- [ ] **GoodX integration** if a partner API is agreed (D3).
-- [ ] **Separate staff web app** (D12). Telehealth only if the practice wants it (HPCSA Booklet 10 consent list).
+### Phase 3: communication, documents, kiosk (months 4–7)
+
+- [ ] **Secure messaging** (D7):
+  - live updates over Realtime **Broadcast** with authorization (the Postgres Changes stream doesn't apply RLS to deletes);
+  - the answering clinician recorded on each message.
+- [ ] **Document exchange:**
+  - documents from the practice, with a **clinician hold on sensitive results** (PAIA s61);
+  - documents and scans from patients;
+  - files viewed from the app's private cache, deleted after viewing and at sign-out.
+- [ ] **Delivery of GoodX-issued sick notes and scripts** (D6), with a verification page.
+- [ ] **Push notifications with no health details**:
+  - Examples: "You have a new message from the practice", "a form is due".
+  - Details load in the app after unlock.
+- [ ] **Service reminders** GoodX doesn't send: forms due, outcome-score check-ins, pre-op checklists, documents ready.
+- [ ] **Licensed outcome scores** and procedure education (risks and benefits stated; no testimonials or "best surgeon" claims).
+- [ ] **"My data":**
+  - a copy of everything held, including who has accessed it;
+  - correction requests (free, answered within 30 days);
+  - account deletion, which removes the app account but **restricts and annotates** the clinical record, which must be kept (§6).
+- [ ] **Kiosk tablet:**
+  - Android Enterprise dedicated device via MDM;
+  - the app resets after each submission or after idle time (with a warning and "I need more time");
+  - no drafts on the tablet.
+- [ ] **Play Integrity** verified on the server, in monitor mode first.
+
+**Gate:** professional penetration test after feature freeze, focused on row-level security and access to other patients' records.
+
+### Phase 4: Google Play (months 6–9)
+
+- [ ] **Play listing requirements:**
+  - Health apps declaration;
+  - Data safety form ("Health info");
+  - a public privacy-policy page;
+  - a web page for account deletion;
+  - a "not a medical device" disclaimer.
+- [ ] **Play App Signing with the existing keystore** (PEPK upload) **before** any open-testing or production rollout.
+- [ ] **Rollout:** internal testing, closed testing, then production (South Africa only). Point sideload users to Play.
+- [ ] **Signed over-the-air updates** (Expo Production plan; D11).
+
+**Gate:** a sideloaded install upgrades in place from Play.
+
+### Phase 5: iOS and integration (months 9–12+)
+
+- [ ] **Apple Developer Program as an organization** (US$99 a year; D-U-N-S and a website on the practice's domain).
+- [ ] **iOS build:** iPad layouts and app-switcher protection.
+- [ ] **TestFlight, then the App Store** (Unlisted is an option).
+- [ ] **Until iOS ships:** iPhone patients can use a home-screen web app.
+- [ ] **GoodX partner API**, if granted (D3).
+- [ ] **In-app issuing of sick notes and scripts** with an accredited AES, if the practice wants it (D6).
 
 ## 3. Security baseline (target: OWASP MASVS L2 + privacy)
 
 | Area | Control | Status |
 |---|---|---|
 | Storage | Session in the keystore, never AsyncStorage | ✅ |
-| Storage | No cloud backup and no device-to-device transfer (`plugins/withNoBackup.js`) | ✅ |
-| Storage | Any offline cache encrypted (SQLCipher via `expo-sqlite`; **check at startup that encryption is really on**) and wiped on sign-out | Phase 1 |
+| Storage | No cloud backup and no device-to-device transfer ([plugins/withNoBackup.js](../plugins/withNoBackup.js)) | ✅ |
+| Storage | Offline cache encrypted (SQLCipher; **check at startup that encryption is really on**); documents deleted after viewing and at sign-out | Phases 2–3 |
 | Auth | PKCE sign-in; a failed sign-in never says whether an email is registered | ✅ |
-| Auth | Staff MFA enforced by row-level security (`aal2`); leaked-password check; session limits | Phase 0 |
-| Auth | Fingerprint/PIN lock tied to a keystore key; re-authenticate before sensitive actions | Screen-level ✅ / key-bound in Phase 1 |
+| Auth | Staff MFA enforced by row-level security (`aal2`); leaked-password check; session limits | Phase 1 |
+| Auth | Fingerprint/PIN lock tied to a keystore key; re-authenticate before sensitive actions | Screen-level ✅ / key-bound Phase 1 |
 | Platform | Screenshots and recordings blocked; recent-apps preview blanked | ✅ |
-| Platform | Minimal permissions; SMS, accessibility, overlay, storage and install-packages permissions blocked | ✅ |
+| Platform | Release manifest: internet, biometrics, vibrate only; SMS, accessibility, overlay, storage and install-packages permissions blocked | ✅ |
 | Network | HTTPS only (cleartext off). Certificate pinning only once there is a custom API domain | ✅ / later |
-| Backend | Row-level security on every table; automated per-role tests; Security Advisor clean; no `service_role` key in the app | Phase 0 |
-| Backend | Append-only audit log; short-lived signed file links; quarantine bucket plus malware scan (ClamAV) | Phase 1 |
-| Resilience | Play Integrity verified on the server (free up to 10,000 checks a day) | Phase 1 |
-| Privacy | No health details in push notifications or SMS; no analytics SDKs that see patient data | Phase 1 |
-| Process | MobSF scan of every release; dependency audit; breach plan (report through the Information Regulator's eServices portal, POPIA s22) | Phase 1 |
+| Backend | Row-level security on every table; pgTAP tests for every role; Security Advisor clean; no secret key in the app | Phase 1 |
+| Backend | Append-only audit log; no hard delete; short-lived signed links; quarantine plus scan | Phase 1 |
+| Resilience | Play Integrity verified on the server | Phase 3 |
+| Privacy | No health details in push or SMS; no analytics that see patient data; no marketing (D12) | Phase 2 onward |
+| Process | MobSF on every release; dependency audit; penetration test; breach runbook (eServices portal, POPIA s22) | Phases 2–3 |
 
 ## 4. The APK: build and release
 
-- **Profiles** (`eas.json`, `app.config.ts`):
+**Profiles** ([eas.json](../eas.json), [app.config.ts](../app.config.ts)):
 
-  | Profile | Output | Architectures | Use |
-  |---|---|---|---|
-  | `preview` | APK | arm64, x86_64 | Team QA and emulators |
-  | `sideload` | APK | armeabi-v7a, arm64 | Patients and the practice, installed by QR code |
-  | `production` | AAB | all four | Google Play |
+| Profile | Output | CPU architectures | Use |
+|---|---|---|---|
+| `preview` | APK | arm64, x86_64 | Team QA and emulators |
+| `sideload` | APK | armeabi-v7a, arm64 | Patients and the practice, by QR code |
+| `production` | AAB | all four | Google Play (Phase 4) |
 
-- **Already configured:**
-  - R8 code and resource shrinking.
-  - Uncompressed Hermes bytecode, for faster startup on budget phones.
-  - Packaging that stays page-aligned for 16 KB pages.
-  - Cleartext off.
-  - Free rotation (Android 16 ignores orientation locks on tablets anyway).
-- **minSdk:** Expo's default of Android 7 (API 24). Raising it to API 26 would exclude only about 0.35% of South African traffic.
-- **Version numbers:** one rising `versionCode` shared by the sideload and Play builds. Check on the second build that EAS's remote counter is shared across profiles.
-- **Release checklist:**
-  1. `npm run typecheck && npm run lint && npm run doctor`
-  2. `npm run build:apk`
-  3. Download the APK and run `zipalign -c -P 16` and `aapt2 dump permissions` on it.
-  4. MobSF scan.
-  5. Smoke test on the device set.
-  6. Publish the APK and its SHA-256 on the download page.
-  7. Raise the server's minimum version if the update must be forced.
-- **Signing key:** back it up offline **before the first patient install**. If it is lost, every patient must uninstall and reinstall.
-- **Developer verification:** from 2027 Android will block sideloaded apps from unregistered developers. Register the package name and signing key in the Play Console before then (Phase 0 account).
+**Already configured:**
+- R8 code and resource shrinking.
+- Uncompressed Hermes bytecode (faster startup on budget phones).
+- Packaging that stays page-aligned for 16 KB pages.
+- Cleartext off.
+- Free rotation (Android 16 ignores orientation locks on tablets).
+- minSdk 24, targetSdk 36 (Expo defaults). Raising minSdk to 26 would still exclude only about 0.35% of South African traffic.
+
+**Version numbers:** one rising `versionCode` for sideload and Play builds. On the second build, check that EAS's remote counter is shared across profiles.
+
+**Release checklist:**
+1. `npm run typecheck && npm run lint && npm run doctor`
+2. `npm run build:apk`
+3. On the downloaded APK, run `apksigner verify --print-certs`, `zipalign -c -P 16 -v 4` and `aapt2 dump permissions`.
+4. MobSF scan.
+5. Smoke test on the device set (§5).
+6. Publish the APK with its SHA-256 and the certificate fingerprint on the download page.
+7. Raise the server's minimum version if the update must be forced.
+
+**The keystore:** back it up offline before the first patient install. Lose it and every patient must uninstall and reinstall. After Phase 4, Play must use the same key.
 
 ## 5. Phones and tablets
 
-- **Breakpoints** (Android window size classes, in dp):
+**Breakpoints** (Android window size classes, in dp):
 
-  | Width | Class | Layout |
-  |---|---|---|
-  | under 600 | compact | Bottom tabs, one column |
-  | 600–839 | medium | Navigation rail, wider margins |
-  | 840 and up | expanded | Navigation rail plus list-detail (e.g. patient list beside the patient's file) |
+| Width | Class | Layout |
+|---|---|---|
+| under 600 | compact | Bottom tabs, one column |
+| 600–839 | medium | Navigation rail |
+| 840 and up | expanded | Navigation rail plus list-detail |
 
-  The most common South African tablet is **601 dp** wide in portrait: test right at the edge.
-- **Forms on tablets:** two columns at medium and up. Content never wider than about 720 dp. Fields never stretch to full width.
-- **Rotation:** form state survives rotation, folding and resizing. On phones, drafts are also saved because Android may kill the app in the background; the kiosk saves no drafts.
-- **Accessibility:**
-  - Touch targets at least 48 dp. Text scales up to 200%; never cap font scaling globally.
-  - Contrast at least 4.5:1, with TalkBack labels on everything.
-  - Idle timeouts give a warning first.
-  - Patients may be in pain or have limited movement, so keep steps short and buttons large.
-- **Test devices:**
-  - Phones: Galaxy A06 (low end), Galaxy A16 or A26, one Honor or Huawei, one Xiaomi Redmi.
-  - Tablets: Galaxy Tab A9/A11 (8.7") and Galaxy Tab A9+/A11+ (11"; the likely kiosk).
-  - Plus emulator profiles for foldables and window-size sweeps.
+South Africa's most common tablet is **601 dp** wide in portrait, so test right at the edge.
 
-## 6. Rough running costs (to confirm)
+**Layout:**
+- Forms: two columns from medium. Content no wider than about 720 dp. Fields never full-width.
+- State survives rotation, folding and resizing. Phones also save drafts, because Android may kill the app in the background; the kiosk saves none.
+
+**Accessibility:**
+- 48 dp touch targets.
+- Text scales to 200%; never cap font scaling globally.
+- Contrast 4.5:1, and TalkBack labels on everything.
+- Timeouts warn first.
+- Short steps and big buttons, for patients who may be in pain.
+
+**Test devices:**
+- Phones: Galaxy A06 (low end), Galaxy A16 or A26, one Honor or Huawei, one Xiaomi Redmi.
+- Tablets: Galaxy Tab A9/A11 8.7" and A9+/A11+ 11" (the likely kiosk).
+- Emulator profiles for foldables and window-size sweeps.
+
+## 6. Records rules the app must respect
+
+| Rule | Consequence in the app |
+|---|---|
+| Retention (Booklet 9): **at least 6 years after the last treatment**, ideally indefinitely; minors until their 21st birthday; mentally incapacitated patients for life | Clinical records are never hard-deleted; account deletion restricts and annotates them |
+| Every electronic communication is part of the record (Booklet 10) | Messages are filed to the patient's record |
+| Entries are attributable, dated and timed; amendments keep the original | Versioned entries; audit log |
+| Unauthorised access, copying or linking is an offence (National Health Act s17) | Role-based access; audit log; documented authorisation for any GoodX link |
+| Patients may ask what is held and who has accessed it (POPIA s23) | "My data" with an access log |
+| Every breach must be reported through the Regulator's eServices portal (POPIA s22) | A breach runbook; operators must report to the practice immediately |
+
+## 7. Rough costs (December 2026; to confirm)
 
 | Item | Approximate cost |
 |---|---|
-| AWS Cape Town (database server, storage, backups) for self-hosted Supabase | US$80–250 a month, plus maintenance time |
-| Managed Supabase for development (made-up data only) | US$0–25 a month |
-| Expo: Free (15 Android builds a month) → Starter (US$19 a month) → Production (US$199 a month, needed for signed over-the-air updates) | US$0–199 a month |
+| D-U-N-S number | Free |
 | Google Play organization account | US$25 once |
-| Apple Developer Program (Phase 4) | US$99 a year |
-| SMS (local South African provider) | about R0.22 a message |
-| Advanced e-signature (AES) provider | quote needed |
-| Tablet MDM (Phase 3) | free–US$2.20 per device per month |
-| Outcome-score licences (Phase 3) | quote needed |
+| Apple Developer Program (Phase 5) | US$99 a year |
+| Expo: Free → Starter (US$19 a month) → Production (US$199 a month, for signed over-the-air updates) | US$0–199 a month |
+| Development backend (managed Supabase Pro, made-up data only) | US$25 a month |
+| Production backend (self-hosted in South Africa) | ~US$80–250 a month plus operations |
+| Kiosk MDM | free (ManageEngine, up to 25 devices) to ~US$30 per device per year (Knox) |
+| SMS (local aggregator, compared with Twilio at US$0.1355) | ~R0.22 a message |
+| Outcome-score licences, AES provider, penetration test | Quotes needed |
 
-## 7. Open questions for the practice
+## 8. Re-check every quarter
 
-1. Is hosting in **AWS Cape Town** acceptable (D2)? Who maintains the servers: in-house, or a managed provider?
-2. Which forms come first? The website's pre-consultation form, or also a surgical consent form?
-3. Who at the practice reviews submissions and replies to messages, and in what hours?
-4. Which AES provider? Does the indemnity insurer accept e-signed sick notes and scripts?
-5. Will the practice pay for over-the-air updates with code signing (Expo Production plan), or ship APKs only?
+| Item | Position on 14 December 2026 |
+|---|---|
+| Android developer verification, global | "2027", no date yet |
+| Google Play API 37 requirement | August 2027; ends the tablet orientation opt-out |
+| 16 KB page-size deadline on Play | 1 February 2027 (sources conflict) |
+| Information Regulator cross-border guidance | Not published |
+| HPCSA Rule 17 / Booklet 10 revisions | None yet |
+| `@expo/app-integrity` (Play Integrity module) | Alpha in SDK 54; SDK 58 status unstated |
+
+## 9. Open questions for the practice
+
+1. Is self-hosting in AWS Cape Town acceptable, and who runs it: in-house or a managed partner (D2)?
+2. Which forms come first: the website's pre-consultation form only, or a surgical consent form too?
+3. Who reviews submissions, links accounts and answers messages, and in what hours?
+4. Does GoodX issue the practice's sick notes and scripts today, and with what signature (D6)?
+5. Ship APK-only updates at first, or pay for signed over-the-air updates (D11)?
 6. Is there a GoodX contact for the integration conversation?
