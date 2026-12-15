@@ -25,6 +25,7 @@ export default function StaffLayout() {
       <Stack.Screen name="request-payment" options={{ title: 'Request a payment' }} />
       <Stack.Screen name="send-document" options={{ title: 'Send a document' }} />
       <Stack.Screen name="link-requests" options={{ title: 'Accounts to link' }} />
+      <Stack.Screen name="referring-doctors" options={{ title: 'Referring doctors' }} />
       <Stack.Screen name="uploads" options={{ title: 'Uploads to check' }} />
       <Stack.Screen name="settings" options={{ title: 'Practice settings' }} />
     </Stack>

@@ -16,7 +16,7 @@ async function loadDashboard() {
   const today = todayIso();
   const start = new Date(`${today}T00:00:00+02:00`).toISOString();
   const end = new Date(`${addDays(today, 1)}T00:00:00+02:00`).toISOString();
-  const [forms, uploads, links, requests, unread, drafts, dataRequests, todayList] = await Promise.all([
+  const [forms, uploads, links, requests, unread, drafts, dataRequests, feedback, todayList] = await Promise.all([
     count(supabase.from('form_submissions').select('id', { count: 'exact', head: true }).eq('status', 'submitted')),
     count(supabase.from('documents').select('id', { count: 'exact', head: true }).eq('status', 'quarantine')),
     count(supabase.from('account_link_requests').select('id', { count: 'exact', head: true }).eq('status', 'pending')),
@@ -24,6 +24,7 @@ async function loadDashboard() {
     count(supabase.from('messages').select('id', { count: 'exact', head: true }).eq('from_practice', false).is('read_by_staff_at', null)),
     count(supabase.from('sick_notes').select('id', { count: 'exact', head: true }).eq('status', 'draft')),
     count(supabase.from('data_requests').select('id', { count: 'exact', head: true }).in('status', ['open', 'in_progress'])),
+    count(supabase.from('doctor_referrals').select('id', { count: 'exact', head: true }).eq('feedback_status', 'waiting')),
     must(
       supabase
         .from('appointments')
@@ -34,7 +35,7 @@ async function loadDashboard() {
         .order('starts_at'),
     ),
   ]);
-  return { forms, uploads, links, requests, unread, drafts, dataRequests, today: todayList as unknown as Today[] };
+  return { forms, uploads, links, requests, unread, drafts, dataRequests, feedback, today: todayList as unknown as Today[] };
 }
 
 export default function Dashboard() {
@@ -51,6 +52,7 @@ export default function Dashboard() {
             { label: 'Booking requests', icon: 'calendar-outline', onPress: () => router.push('/schedule'), count: data?.requests },
             { label: 'Unread messages', icon: 'chatbubbles-outline', onPress: () => router.push('/inbox'), count: data?.unread },
             { label: 'Sick notes to sign', icon: 'medkit-outline', onPress: () => router.push('/patients'), count: data?.drafts },
+            { label: 'Doctors to update', icon: 'people-outline', onPress: () => router.push('/referring-doctors'), count: data?.feedback },
           ]}
         />
         {data?.dataRequests ? (
