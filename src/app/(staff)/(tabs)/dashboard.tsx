@@ -69,7 +69,7 @@ export default function Dashboard() {
           />
         ))}
       </Loaded>
-      <Row icon="settings-outline" title="Practice settings" subtitle={isAdmin ? 'Hours, doctors, signing, security' : 'Consulting hours and closed days'} onPress={() => router.push('/settings')} />
+      <Row icon="settings-outline" title="Practice settings" subtitle={isAdmin ? 'Forms mode, hours, doctors, signing, security' : 'Forms mode, consulting hours and closed days'} onPress={() => router.push('/settings')} />
       <Button label="Sign out" variant="secondary" onPress={signOut} />
     </Screen>
   );

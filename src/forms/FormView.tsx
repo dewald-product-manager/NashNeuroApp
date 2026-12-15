@@ -18,6 +18,8 @@ type Props = {
   initialAnswers?: Answers;
   submitLabel?: string;
   busy?: boolean;
+  /** Filled in on an iPad of the practice, whose fingerprint or passcode says nothing about this person. */
+  atPractice?: boolean;
   /** Called on every change the person makes, so the screen knows there is something to lose. */
   onChange?: () => void;
   onSubmit: (result: FormResult) => void;
@@ -32,7 +34,7 @@ const KEYBOARD = { numeric: 'number-pad', phone: 'phone-pad' } as const;
  * Shows a form from its JSON schema and checks every answer with the
  * website's own rules: on leaving a field, and all together on sending.
  */
-export function FormView({ schema, initialAnswers = {}, submitLabel = 'Send', busy = false, onChange, onSubmit }: Props) {
+export function FormView({ schema, initialAnswers = {}, submitLabel = 'Send', busy = false, atPractice = false, onChange, onSubmit }: Props) {
   const [answers, setAnswers] = useState<Answers>(initialAnswers);
   const [files, setFiles] = useState<Record<string, PickedFile[]>>({});
   const [errors, setErrors] = useState<Record<string, string>>({});
@@ -243,7 +245,11 @@ export function FormView({ schema, initialAnswers = {}, submitLabel = 'Send', bu
               error={errors.__signature}
               required
             />
-            <Body muted>When you send the form, the app will ask for your fingerprint, face or phone PIN to confirm it is you.</Body>
+            <Body muted>
+              {atPractice
+                ? 'Type your own name. Reception knows who was given this iPad.'
+                : 'When you send the form, the app will ask for your fingerprint, face or phone PIN to confirm it is you.'}
+            </Body>
           </Card>
         );
     }

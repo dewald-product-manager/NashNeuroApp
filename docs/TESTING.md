@@ -54,7 +54,7 @@ It opens at `http://localhost:8081`. This shows the screens, sign-in and the pat
 
 ## 3. On your phone or tablet with Expo Go
 
-**On an iPad,** follow [IPAD.md](IPAD.md), route A. On Android:
+**On an iPad,** follow [IPAD.md](IPAD.md), part A. On Android:
 
 1. Install **Expo Go** from the Play Store. It must support SDK 58.
 2. The phone must reach the server on your computer. Find the computer's address (`ipconfig`, "IPv4 Address"), start the server with `HOST=0.0.0.0 npm run server` (PowerShell: `$env:HOST='0.0.0.0'; npm run server`), allow it in the Windows firewall for private networks, and set `EXPO_PUBLIC_API_URL=http://THAT-ADDRESS:8787` in `.env.local`. Or use the online server.
@@ -66,7 +66,7 @@ This tests real touch, rotation, the fingerprint/PIN lock and screenshot blockin
 
 ## 4. The real APK, installed by QR code
 
-For an iPad there is no APK: [IPAD.md](IPAD.md), route B.
+For an iPad there is no APK: [IPAD.md](IPAD.md), part B.
 
 **[TABLET.md](TABLET.md)** has every step: the one-time Expo set-up, building, backing up the signing key, installing on a phone or tablet, updating, and setting up a reception tablet.
 
@@ -128,5 +128,20 @@ For an iPad there is no APK: [IPAD.md](IPAD.md), route B.
 | Admin → Practice settings → Signing: choose a provider; issue a Schedule 1 script | The doctor can add a PDF signed with that provider; an ordinary PDF is refused ([SIGNING.md](SIGNING.md)) |
 | Patient → Request a payment | The patient sees it under Payments (paying needs the online server) |
 | Sign in as reception **without** MFA (if switched off), then on again | With MFA required, an unverified staff session sees no patient data at all |
+
+**Forms mode** (an iPad for patients; steps in [IPAD.md](IPAD.md))
+
+| Check | Expected |
+|---|---|
+| Practice settings → Forms mode, wrong password | "That password is not right. Nothing was locked." |
+| With the right password | Only the chosen forms show. Closing and opening the app changes nothing |
+| Fill in half a form, then leave it for 5 minutes | "Are you still there?" covers the answers; a minute later they are gone |
+| Wi-Fi off, Send | "No answer came back … Your answers are still here". With Wi-Fi on again, Send works and the form arrives once |
+| For staff, with a **patient's** email and password | Refused: "Only someone who works at the practice can do this." |
+| For staff, with a staff email, password and code | The dashboard |
+| Forms → the new form | *No file yet*. Put it in a file, take it out again, make a new file from it |
+| The same unfiled form open on two devices; make a new file on both | One file. The second device says the form is in a patient file already |
+| Find another file, by first name and surname together | The file is found |
+| Another device → Stop forms on this iPad | The locked iPad says it no longer takes forms, and can still be unlocked |
 
 Report problems with the device model, Android version, and whether it was the browser, Expo Go or the APK.

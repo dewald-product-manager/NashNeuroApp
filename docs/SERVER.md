@@ -140,6 +140,8 @@ Then build the app for the tablet: [TABLET.md](TABLET.md).
 
 ## Before real patients
 
+These are the server's items. The whole list is the gate in [IPAD-PLAN.md](IPAD-PLAN.md).
+
 - [ ] Throw the test data away: delete the database in Azure, then steps 3 and 4 again.
 - [ ] Try a restore once, to a copy, and write down how long it took.
 - [ ] Agreements with Cloudflare, Microsoft and Resend, and all three in the privacy notice.
@@ -152,8 +154,9 @@ Then build the app for the tablet: [TABLET.md](TABLET.md).
 - The server's login can read nothing by itself. For each request it takes on the role of the person who asks, and **the rules in the database** decide. A mistake in the server's code cannot show one patient another's file unless those rules are wrong too. `npm test` checks both.
 - Passwords are stored as scrypt hashes mixed with `AUTH_KEY`; authenticator secrets are encrypted with it. A stolen copy of the database is not enough to sign in.
 - A signed-in device holds a random token; the server keeps only its hash. Patients are signed out after 30 days without use, or 90 in total; staff after 3 and 14.
+- An iPad in **forms mode** has no session at all. Its token runs as a role of its own (`forms_device`) that has no right to any table: it can read the questions of the chosen forms and send one in, and can never read an answer back. Unlocking needs everything a full staff sign-in needs.
 - The emailed code works only on the device that asked for it, five tries, once, for 15 minutes.
-- Tries are limited per person and per network, counted in the database.
+- Tries are limited per person and per network, counted in the database. Unlocking an iPad from forms mode is counted per iPad, so a phone on the practice's Wi-Fi cannot keep it locked.
 - The app can name only the tables, columns and functions in a list made from the database itself ([schema.gen.ts](../server/src/schema.gen.ts), `npm run db:schema`), and every value is a parameter.
 
 The commands for Azure and Cloudflare come from their documentation of December 2026. They have not been run against real accounts yet.

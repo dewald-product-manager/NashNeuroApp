@@ -83,7 +83,8 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
     favicon: './assets/favicon.png',
   },
   plugins: [
-    'expo-router',
+    // No page that lists every screen.
+    ['expo-router', { sitemap: false }],
     // Backup and device-transfer rules come from ./plugins/withNoBackup instead (stricter).
     ['expo-secure-store', { configureAndroidBackup: false }],
     ['expo-local-authentication', { faceIDPermission: BIOMETRIC_REASON }],

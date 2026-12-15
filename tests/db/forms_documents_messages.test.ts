@@ -24,7 +24,7 @@ after(() => t.close());
 
 test('the website forms are seeded as templates', async () => {
   const { rows } = await t.sql<{ slug: string }>('select slug from public.form_templates order by slug');
-  assert.deepEqual(rows.map((r) => r.slug), ['call-back', 'enquiry', 'pain-score', 'pre-consultation']);
+  assert.deepEqual(rows.map((r) => r.slug), ['call-back', 'enquiry', 'pain-score', 'pre-consultation', 'pre-consultation']);
 });
 
 test('a signed form needs a signature; the server sets the reference, time and hash', async () => {

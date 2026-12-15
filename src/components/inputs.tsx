@@ -1,3 +1,4 @@
+import { createContext, useContext } from 'react';
 import { Platform, Pressable, StyleSheet, Text, TextInput, View, type KeyboardTypeOptions, type TextInputProps } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 
@@ -22,9 +23,19 @@ type TextFieldProps = {
   secureTextEntry?: boolean;
 };
 
+/**
+ * For a device that strangers share: the keyboard learns nothing from what is typed, and offers neither words nor
+ * saved details of whoever used it before.
+ */
+export const SharedDevice = createContext(false);
+const FORGETFUL: TextInputProps = {
+  autoCorrect: false, spellCheck: false, autoComplete: 'off', textContentType: 'none', importantForAutofill: 'no', contextMenuHidden: true,
+};
+
 /** A labelled text box with its help text and error message tied to it for screen readers. */
 export function TextField(p: TextFieldProps) {
   const labelId = `${p.id}-label`;
+  const shared = useContext(SharedDevice);
   return (
     <View style={styles.field}>
       <Text style={styles.label} nativeID={labelId}>
@@ -50,6 +61,7 @@ export function TextField(p: TextFieldProps) {
         maxLength={p.maxLength}
         secureTextEntry={p.secureTextEntry}
         textAlignVertical={p.multiline ? 'top' : 'center'}
+        {...(shared ? FORGETFUL : null)}
       />
       {p.error ? <FieldError text={p.error} /> : null}
     </View>

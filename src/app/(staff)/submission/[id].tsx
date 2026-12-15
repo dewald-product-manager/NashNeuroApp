@@ -5,6 +5,7 @@ import { router, Stack, useLocalSearchParams } from 'expo-router';
 import { Button } from '@/components/Button';
 import { ConfirmButton } from '@/components/ConfirmButton';
 import { Screen } from '@/components/Screen';
+import { FileForForm } from '@/components/staff/FileForForm';
 import { Body, Card, Heading, Loaded, Notice, Row } from '@/components/ui';
 import { isVisible } from '@/forms/engine';
 import { tidyField } from '@/forms/field-rules';
@@ -20,7 +21,13 @@ import { colors, spacing } from '@/theme';
 type Submission = {
   id: string; reference: string; patient_id: string | null; answers: Answers; signed_name: string | null; signed_at: string | null;
   signature_method: string | null; content_sha256: string | null; score: number | null; status: string; created_at: string;
+  given_first_names: string | null; given_surname: string | null; given_birth_date: string | null;
+  forms_devices: { name: string } | null;
   form_templates: { title: string; slug: string; version: number; schema: FormSchema } | null;
+};
+const SIGNED_HOW: Record<string, string> = {
+  typed_name_device_auth: "typed name, confirmed with the phone's lock",
+  typed_name_at_practice: "typed name, on the practice's iPad",
 };
 type Doc = { id: string; title: string; storage_path: string; mime_type: string; status: string };
 
@@ -34,7 +41,7 @@ async function loadSubmission(id: string) {
   const sub = (await must(
     backend
       .from('form_submissions')
-      .select('id, reference, patient_id, answers, signed_name, signed_at, signature_method, content_sha256, score, status, created_at, form_templates(title, slug, version, schema)')
+      .select('id, reference, patient_id, answers, signed_name, signed_at, signature_method, content_sha256, score, status, created_at, given_first_names, given_surname, given_birth_date, forms_devices(name), form_templates(title, slug, version, schema)')
       .eq('id', id)
       .single(),
   )) as unknown as Submission;
@@ -47,21 +54,26 @@ async function loadSubmission(id: string) {
   return { sub, docs, file };
 }
 
+/** What the form says about the patient, by the column of the patient file it belongs in. */
+function fileDetails(sub: Submission): { column: string; label: string; value: string }[] {
+  const found = new Map<string, { column: string; label: string; value: string }>();
+  for (const field of sub.form_templates?.schema.sections.flatMap((s) => s.fields) ?? []) {
+    if (!('prefill' in field) || !field.prefill || !FILE_COLUMNS.has(field.prefill)) continue;
+    const typed = sub.answers[field.id];
+    if (typeof typed !== 'string' || !typed.trim()) continue;
+    const value = field.prefill === 'date_of_birth' ? typedToIso(typed) : field.rule ? tidyField(field.rule, typed) : typed.trim();
+    if (value) found.set(field.prefill, { column: field.prefill, label: field.label, value });
+  }
+  return [...found.values()];
+}
+
 type Change = { column: string; label: string; from: string | null; to: string };
 
 /** The answers on the form that differ from what the patient file has now. */
-function fileChanges(sub: Submission, file: PatientFile): Change[] {
-  const changes: Record<string, Change> = {};
-  for (const field of sub.form_templates?.schema.sections.flatMap((s) => s.fields) ?? []) {
-    if (!('prefill' in field) || !field.prefill || !FILE_COLUMNS.has(field.prefill)) continue;
-    const value = sub.answers[field.id];
-    if (typeof value !== 'string' || !value.trim()) continue;
-    const to = field.prefill === 'date_of_birth' ? typedToIso(value) : field.rule ? tidyField(field.rule, value) : value.trim();
-    const from = file[field.prefill as keyof PatientFile];
-    if (to && to !== from) changes[field.prefill] = { column: field.prefill, label: field.label, from, to };
-  }
-  return Object.values(changes);
-}
+const fileChanges = (sub: Submission, file: PatientFile): Change[] =>
+  fileDetails(sub)
+    .map(({ column, label, value }) => ({ column, label, from: file[column as keyof PatientFile], to: value }))
+    .filter((c) => c.to !== c.from);
 
 const shown = (c: Change, value: string | null) => (!value ? 'nothing' : c.column === 'date_of_birth' ? formatDateOnly(value) : value);
 
@@ -82,6 +94,8 @@ export default function SubmissionView() {
   const { data, loading, error, reload } = useLoad(() => loadSubmission(id), id);
   const [problem, setProblem] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  // Kept here: FileForForm starts anew when the form moves.
+  const [fileProblem, setFileProblem] = useState<string | null>(null);
 
   const file = data?.file;
   const changes = data && file ? fileChanges(data.sub, file) : [];
@@ -118,18 +132,37 @@ export default function SubmissionView() {
   return (
     <Screen underHeader>
       <Stack.Screen options={{ title: sub?.form_templates?.title ?? 'Form' }} />
+      {error && fileProblem ? <Notice tone="error">{fileProblem}</Notice> : null}
+      {error ? <Button label="Try again" onPress={reload} /> : null}
       <Loaded loading={loading} error={error}>
         {sub && schema ? (
           <>
             <Card>
               <Body>{`Reference ${sub.reference} · sent ${formatDateTime(sub.created_at)}`}</Body>
+              {sub.given_surname ? (
+                <Body>{`Filled in on "${sub.forms_devices?.name ?? 'an iPad of the practice'}" for ${sub.given_first_names} ${sub.given_surname}, born ${formatDateOnly(sub.given_birth_date!)}`}</Body>
+              ) : null}
               {sub.signed_name ? (
-                <Body muted>{`Signed "${sub.signed_name}" at ${formatDateTime(sub.signed_at!)} (typed name, confirmed with the phone's lock)`}</Body>
+                <Body muted>{`Signed "${sub.signed_name}" at ${formatDateTime(sub.signed_at!)} (${SIGNED_HOW[sub.signature_method ?? ''] ?? 'typed name'})`}</Body>
               ) : null}
               {sub.score !== null ? <Body>{`Score ${sub.score}`}</Body> : null}
               <Text style={styles.hash} selectable>{`SHA-256 ${sub.content_sha256}`}</Text>
-              {!sub.patient_id ? <Notice tone="warning">Not linked to a patient file yet. Link the account under Accounts to link.</Notice> : null}
+              {!sub.patient_id && !sub.given_surname ? <Notice tone="warning">Not linked to a patient file yet. Link the account under Accounts to link.</Notice> : null}
             </Card>
+            {sub.given_surname ? (
+              <FileForForm
+                key={sub.patient_id ?? 'none'}
+                form={{ id: sub.id, firstNames: sub.given_first_names!, surname: sub.given_surname, birthDate: sub.given_birth_date! }}
+                details={Object.fromEntries(fileDetails(sub).map((d) => [d.column, d.value]))}
+                file={file ?? null}
+                problem={fileProblem}
+                onProblem={setFileProblem}
+                onMoved={() => {
+                  setNotice(null);
+                  reload();
+                }}
+              />
+            ) : null}
             {schema.sections.map((section) => {
               const fields = section.fields.filter((f) => f.type !== 'terms' && f.type !== 'note' && f.type !== 'signature' && isVisible(f, sub.answers));
               if (fields.length === 0) return null;
@@ -169,8 +202,22 @@ export default function SubmissionView() {
                 <Button label="Open the patient file" variant="secondary" onPress={() => router.push({ pathname: '/patient/[id]', params: { id: file.id } })} />
               </>
             ) : null}
-            {sub.status === 'submitted' ? <Button label="Mark as reviewed" onPress={() => setStatus('reviewed')} /> : null}
-            {sub.status !== 'filed' ? <Button label="Mark as filed in GoodX" variant="secondary" onPress={() => setStatus('filed')} /> : null}
+            {sub.given_surname && !sub.patient_id ? (
+              // Possible, for a form that belongs to nobody, but not by accident: it leaves the list of new forms.
+              sub.status === 'submitted' ? (
+                <ConfirmButton
+                  label="Mark as reviewed without a file"
+                  question="This form is in no patient's file yet. Mark it as reviewed anyway? It then leaves the list of new forms. Only do this when it belongs to no patient."
+                  confirmLabel="Yes, without a file"
+                  onConfirm={() => setStatus('reviewed')}
+                />
+              ) : null
+            ) : (
+              <>
+                {sub.status === 'submitted' ? <Button label="Mark as reviewed" onPress={() => setStatus('reviewed')} /> : null}
+                {sub.status !== 'filed' ? <Button label="Mark as filed in GoodX" variant="secondary" onPress={() => setStatus('filed')} /> : null}
+              </>
+            )}
           </>
         ) : null}
       </Loaded>

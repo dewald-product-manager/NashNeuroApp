@@ -2,6 +2,7 @@ import { auth } from './auth.ts';
 import { data, rpc } from './data.ts';
 import type { Context } from './env.ts';
 import { files } from './files.ts';
+import { formsMode } from './forms.ts';
 import { ApiError, CORS, json } from './http.ts';
 import { checkout, paystackWebhook } from './payments.ts';
 import { websiteReferral } from './referrals.ts';
@@ -15,6 +16,7 @@ async function route(ctx: Context, req: Request, path: string): Promise<Response
   }
   if (req.method !== 'POST') throw new ApiError(405, 'bad_request', 'Use POST.');
   if (path === 'data') return data(ctx, req);
+  if (path.startsWith('forms-mode/')) return formsMode(ctx, req, path.slice(11));
   if (path.startsWith('rpc/')) return rpc(ctx, req, path.slice(4));
   if (path === 'payments/checkout') return checkout(ctx, req);
   if (path === 'payments/paystack') return paystackWebhook(ctx, req);

@@ -16,7 +16,7 @@ import { bearer, findSession, methods, type Session } from './sessions.ts';
 
 export const MIN_PASSWORD_LENGTH = 10;
 export const RESEND_WAIT_SECONDS = 60;
-const MAX_PASSWORD_LENGTH = 200;
+export const MAX_PASSWORD_LENGTH = 200;
 const CODE_TRIES = 5;
 /** How many unfinished sign-ups for one address a password is checked against. */
 const SIGN_UPS_CHECKED = 2;
@@ -34,11 +34,13 @@ const REFUSALS = {
   recovery_needed: [403, 'Ask for a new code first, under "Forgot your password?".'],
   staff_only: [403, 'Only the practice needs an authenticator app.'],
   factor_exists: [409, 'This account already has an authenticator app.'],
+  wrong_password: [400, 'That password is not right.'],
+  forms_mode_staff_only: [403, 'Only someone who works at the practice can do this.'],
   unexpected_failure: [503, 'The email could not be sent. Please try again later.'],
 } as const;
 type Refusal = keyof typeof REFUSALS;
 
-function refuse(code: Refusal): never {
+export function refuse(code: Refusal): never {
   const [status, message] = REFUSALS[code];
   throw new ApiError(status, code, message);
 }
@@ -49,10 +51,10 @@ class Refused {
     this.code = code;
   }
 }
-const refused = (code: Refusal) => new Refused(code);
+export const refused = (code: Refusal) => new Refused(code);
 
 /** Runs `work` as the sign-in service. A refusal it returns is thrown only after the transaction was kept. */
-async function inAuth<T>(ctx: Context, work: (tx: Tx) => Promise<T | Refused>): Promise<T> {
+export async function inAuth<T>(ctx: Context, work: (tx: Tx) => Promise<T | Refused>): Promise<T> {
   const result = await ctx.db.transaction(async (tx) => {
     await become(tx, 'auth_service');
     return work(tx);
@@ -66,7 +68,7 @@ type Limit = { key: string; max: number; seconds: number };
  * Counts this try against every limit. False when one of them is used up. A lock for the length of the
  * transaction makes simultaneous tries count one after the other.
  */
-async function allowed(ctx: Context, tx: Tx, limits: Limit[]): Promise<boolean> {
+export async function allowed(ctx: Context, tx: Tx, limits: Limit[]): Promise<boolean> {
   for (const { key, max, seconds } of limits) {
     const hashed = keyedHash(ctx.settings.AUTH_KEY, 'limit', key);
     await tx.query('select pg_advisory_xact_lock(hashtextextended($1, 0))', [hashed]);
@@ -78,8 +80,8 @@ async function allowed(ctx: Context, tx: Tx, limits: Limit[]): Promise<boolean> 
   return true;
 }
 
-const MINUTE = 60;
-const HOUR = 3600;
+export const MINUTE = 60;
+export const HOUR = 3600;
 
 /** Password tries. One address from anywhere has a high limit: a low one would let a stranger lock a doctor out. */
 const signInLimits = (ctx: Context, email: string): Limit[] => [
@@ -114,7 +116,7 @@ async function emailsLeft(ctx: Context, tx: Tx, kind: CodeKind, email: string): 
   return ok;
 }
 
-function emailOf(value: unknown): string {
+export function emailOf(value: unknown): string {
   const email = text(value, 254).trim().toLowerCase();
   return /^[^\s@<>",;:\\()[\]]+@[a-z0-9-]+(\.[a-z0-9-]+)+$/.test(email) ? email : refuse('email_address_invalid');
 }
@@ -159,12 +161,12 @@ const describe = (s: Session, token: string) => ({
   recovery: s.recovery,
 });
 
-async function startSession(ctx: Context, tx: Tx, userId: string, options: { recovery?: boolean } = {}) {
+export async function startSession(ctx: Context, tx: Tx, userId: string, options: { recovery?: boolean; secondStep?: boolean } = {}) {
   const token = newToken();
   await tx.query(
-    `insert into auth.sessions (user_id, token_hash, user_agent, recovery_until)
-     values ($1::uuid, $2, $3, now() + ($4::text)::interval)`,
-    [userId, hashToken(token), ctx.userAgent.slice(0, 300), options.recovery ? '30 minutes' : null]);
+    `insert into auth.sessions (user_id, token_hash, user_agent, recovery_until, second_step_at)
+     values ($1::uuid, $2, $3, now() + ($4::text)::interval, case when $5 = 'yes' then now() end)`,
+    [userId, hashToken(token), ctx.userAgent.slice(0, 300), options.recovery ? '30 minutes' : null, options.secondStep ? 'yes' : 'no']);
   return describe(await findSession(tx, token), token);
 }
 
@@ -359,6 +361,27 @@ async function enrol(ctx: Context, req: Request) {
   });
 }
 
+export type Factor = { id: string; verified: boolean; secret: string; last_step: string };
+
+/** Counts a try at an authenticator code. `standing` says what the person already showed. */
+export async function codeTryAllowed(ctx: Context, tx: Tx, userId: string, standing: string): Promise<boolean> {
+  const { rows: [user] } = await tx.query<{ since: string }>('select coalesce(password_changed_at::text, \'\') as since from auth.users where id = $1::uuid', [userId]);
+  return allowed(ctx, tx, [
+    { key: `totp:${userId}:${standing}`, max: 10, seconds: 10 * MINUTE },
+    // Guessing for weeks with a stolen password must not pay. A new password starts the count again.
+    ...(standing === 'new' ? [{ key: `totp-day:${userId}:${user!.since}`, max: 100, seconds: 24 * HOUR }] : []),
+  ]);
+}
+
+/** Whether the code is right and was not used before. The factor must have been read "for update". */
+export async function acceptCode(ctx: Context, tx: Tx, userId: string, factor: Factor, code: string): Promise<boolean> {
+  const step = totpStep(unseal(ctx.settings.AUTH_KEY, userId, factor.secret), code);
+  // A code someone read over a shoulder does not work a second time.
+  if (step === null || step <= Number(factor.last_step)) return false;
+  await tx.query('update auth.factors set verified = true, last_step = ($2::text)::bigint where id = $1::uuid', [factor.id, String(step)]);
+  return true;
+}
+
 /** A code from the authenticator app: finishes setting it up, signs staff in, and proves the doctor is there to sign. */
 async function secondStep(ctx: Context, req: Request, body: Record<string, unknown>) {
   const token = bearer(req);
@@ -367,22 +390,13 @@ async function secondStep(ctx: Context, req: Request, body: Record<string, unkno
     const now = await findSession(tx, token);
     // Someone who has only the password must not use up the tries of the doctor's own device, or of a password reset.
     const standing = now.second_step_at ? now.id : now.recovery ? 'recovery' : 'new';
-    const { rows: [user] } = await tx.query<{ since: string }>('select coalesce(password_changed_at::text, \'\') as since from auth.users where id = $1::uuid', [now.user_id]);
-    const tries: Limit[] = [
-      { key: `totp:${now.user_id}:${standing}`, max: 10, seconds: 10 * MINUTE },
-      // Guessing for weeks with a stolen password must not pay. A new password starts the count again.
-      ...(standing === 'new' ? [{ key: `totp-day:${now.user_id}:${user!.since}`, max: 100, seconds: 24 * HOUR }] : []),
-    ];
-    if (!(await allowed(ctx, tx, tries))) return refused('over_request_rate_limit');
-    const { rows } = await tx.query<{ id: string; verified: boolean; secret: string; last_step: string }>(
+    if (!(await codeTryAllowed(ctx, tx, now.user_id, standing))) return refused('over_request_rate_limit');
+    const { rows } = await tx.query<Factor>(
       'select id, verified, secret, last_step from auth.factors where user_id = $1::uuid and id::text = $2 for update', [now.user_id, text(body.factor_id, 40)]);
     const factor = rows[0];
     // Once there is a working authenticator app, an unfinished other one counts for nothing.
     if (!factor || (now.factor_id && now.factor_id !== factor.id) || (!factor.verified && now.role === 'patient')) return refused('otp_expired');
-    const step = totpStep(unseal(ctx.settings.AUTH_KEY, now.user_id, factor.secret), code);
-    // A code someone read over a shoulder does not work a second time.
-    if (step === null || step <= Number(factor.last_step)) return refused('otp_expired');
-    await tx.query('update auth.factors set verified = true, last_step = ($2::text)::bigint where id = $1::uuid', [factor.id, String(step)]);
+    if (!(await acceptCode(ctx, tx, now.user_id, factor, code))) return refused('otp_expired');
     // A new token for a new standing, so an older copy of the token never gains it. A device that had it already
     // keeps its token: if this answer got lost, the doctor would be thrown out in the middle of signing.
     const fresh = now.second_step_at ? token : newToken();
@@ -401,6 +415,8 @@ export const tidy = (ctx: Context) =>
     await tx.query(`delete from auth.hits where at < now() - interval '1 day'`);
     await tx.query(`delete from auth.codes where created_at < now() - interval '1 day'`);
     await tx.query(`delete from auth.sessions where seen_at < now() - interval '30 days' or created_at < now() - interval '90 days'`);
+    await tx.query(`update public.forms_devices set ended_at = now() where ended_at is null and seen_at < now() - interval '30 days'`);
+    await tx.query('delete from auth.forms_tokens t using public.forms_devices d where d.id = t.device_id and d.ended_at is not null');
     await tx.query(`delete from auth.factors where not verified and created_at < now() - interval '1 day'`);
     return {};
   });

@@ -47,7 +47,7 @@ export function postgres(connectionString: string): Db & { close: () => Promise<
   };
 }
 
-export type Role = 'anon' | 'authenticated' | 'service_role' | 'auth_service';
+export type Role = 'anon' | 'authenticated' | 'service_role' | 'auth_service' | 'forms_device';
 
 /** Until the transaction ends, every query runs as this role, and the rules in the database see these claims. */
 export async function become(tx: Tx, role: Role, claims: Record<string, unknown> = { role }, headers: Record<string, string> = {}) {

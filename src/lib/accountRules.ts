@@ -35,6 +35,8 @@ export function accountErrorText(code: string | undefined): string | null {
       return 'This took too long. Choose “Cancel and sign out”, then “Forgot your password?” for a new code.';
     case 'insufficient_aal':
       return 'This account has an authenticator app, and its code is needed first. Sign out, sign in again, or ask the practice for help.';
+    case 'invalid_credentials':
+      return 'That email and password do not match. Check them and try again.';
     // The mail service refused or is not connected (docs/EMAIL.md).
     case 'unexpected_failure':
       return 'The email could not be sent. Please try again later, or phone the practice.';

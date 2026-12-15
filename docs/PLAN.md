@@ -3,7 +3,8 @@
 _14 December 2026. The actionable summary of [the research report](../reports/NashNeuroSpine%20patient%20app%20research.md), which holds the evidence and sources; the notes are in [research_notes/](../research_notes/NashNeuroSpine%20patient%20app%20research/). Legal points are research, not legal advice: the practice's attorney or indemnity insurer should confirm the items marked ⚖._
 
 **In one paragraph:**
-- Keep Expo, and ship one universal APK by QR code first.
+- **iPads first (decided 15 December 2026): the practice has only iPads.** [IPAD-PLAN.md](IPAD-PLAN.md) has that strategy and comes before the phases below. The APK and Google Play (§4 and phase 4) wait.
+- Keep Expo: the same code serves iPad, iPhone, Android and the web.
 - Keep patient data in South Africa.
 - The app's value is what no South African product offers: spine-specific intake, outcome scores, scan uploads and secure messaging filed into the record. **The practice also chose (14 December 2026) to build booking, payments and the issuing of sick notes and scripts into the app**, rather than wait for GoodX, and to integrate with GoodX later. Issuing is built with the legal guardrails in D6.
 - Once the app holds health data, the practice is running a regulated health record, so governance and operations matter as much as features.
@@ -20,7 +21,7 @@ _14 December 2026. The actionable summary of [the research report](../reports/Na
 | D5 | **Forms** | Move the website's schemas (`shared/*.js`) into `packages/forms`, shared by the website and the app. The **server** makes the official PDF with a SHA-256 receipt, and every submission records its form version. | One set of rules in two places means the website and the app never drift apart. |
 | D6 | **Sick notes and prescriptions** ⚖ | **Issued in the app, with guardrails enforced by the database** (migration `…000500`): reception drafts; only the named doctor, in an MFA session with an authenticator code typed in the last ten minutes, issues (migration `…000700`); every Rule 16 and Regulation 33 detail must be present and is frozen with a SHA-256 fingerprint; nothing is deleted, only cancelled with a reason; `verify_document(serial)` confirms a serial without the diagnosis. **Signature:** until an accredited AES provider (Altron/LAWtrust, TrustFactory or Impression Signatures) is connected, both print for a handwritten signature and the patient is told to collect them. An admin may switch sick notes to in-app e-signing after taking advice. Scripts become electronic only when the server's `aes_provider` is set, and **Schedule 5–8 always stay handwritten**. | E-prescriptions legally need an advanced electronic signature (AES; Regulation 33). Sick notes need a signature (Ethical Rule 16, BCEA s23), arguably an AES once electronic. HPCSA Rule 17(2) still requires handwritten Schedule 5–8 scripts. Building this in-house is where an app is most likely to break the law. |
 | D7 | **Messaging** | Secure messages in the app, never WhatsApp. Messages are filed into the record, triaged (clinical or admin), and show office hours and "not for emergencies, call 10177 or 112". Red-flag symptoms escalate to an in-person review. | The HPCSA calls WhatsApp "not desirable" for telehealth (Booklets 10 and 16). Every electronic communication must be filed in the record. |
-| D8 | **Consent and intake signatures** | An ordinary e-signature: a typed name confirmed with the phone's fingerprint, face or PIN, plus a server timestamp and a SHA-256 of the answers; the patient's agreement to sign electronically is in the form's signature statement | Valid under ECTA s13(2)–(3). A signed form isn't proof of informed consent (Booklet 4), so the doctor still records the discussion. |
+| D8 | **Consent and intake signatures** | An ordinary e-signature: a typed name confirmed with the phone's fingerprint, face or PIN, plus a server timestamp and a SHA-256 of the answers; the patient's agreement to sign electronically is in the form's signature statement. On a practice iPad in forms mode it is a typed name only, recorded as `typed_name_at_practice`: that iPad's passcode proves nothing about the patient | Valid under ECTA s13(2)–(3). A signed form isn't proof of informed consent (Booklet 4), so the doctor still records the discussion. |
 | D9 | **Reception dashboard** | **Built as the app's staff area** (behind staff MFA, `aal2`), which also runs in a browser through Expo web. Before Google Play, consider publishing it only as a web app on its own address so staff-only screens leave the patient APK. | Keeps staff-only code out of the patient APK; data-dense screens are easier on the web. |
 | D10 | **Accounts and ages** ⚖ | Under 12: a parent-managed proxy. 12–17: the teenager's own account; a parent sees it only with the teenager's recorded authorisation. Proxy access ends at 18. Staff verify guardianship. | POPIA s34–35; HPCSA Booklet 9 gives 12-year-olds and older access to their own records. |
 | D11 | **Over-the-air updates** | Only with code signing (Expo Production plan, Play phase). Until then: new APKs plus a minimum-version gate. | Unsigned updates would let anyone who takes over the Expo account push code to every patient's phone. |
@@ -28,6 +29,8 @@ _14 December 2026. The actionable summary of [the research report](../reports/Na
 | D13 | **Email** | **Resend**, called by our server, on the website's verified domain `send.nashneurospine.co.za` with its own key (chosen 15 December 2026; [EMAIL.md](EMAIL.md)). Only codes and security notices; never health details. | The practice already uses Resend. It stores emails in the US for 30 days, so it needs an operator agreement, and its free plan's 100 emails a day are shared with the website's forms. |
 
 ## 2. Roadmap
+
+> **The order is now [IPAD-PLAN.md](IPAD-PLAN.md).** The phases below hold the detail of each piece of work. Where they put Android before Apple, or a date on either, the iPad plan counts.
 
 ### Built so far (14 December 2026)
 
@@ -40,9 +43,9 @@ Database (all access rules tested: `npm test`, no Docker needed):
 
 App (patient): home with reminders, forms with prefill and the website's validation rules, typed-name + fingerprint signing, uploads, "My file" (sick notes, scripts, documents, pain trend), messages, booking, payments, details, privacy and access log.
 
-App (practice): today's dashboard, patient search and file, form inbox (copy details into the file, mark filed in GoodX), uploads to check, account linking, diary, messages, sick-note and prescription editors, assign forms, request payments, send documents, settings (hours, closed days, doctors, signing, MFA, roles).
+App (practice): today's dashboard, patient search and file, form inbox (copy details into the file, mark filed in GoodX), uploads to check, account linking, diary, messages, sick-note and prescription editors, assign forms, request payments, send documents, settings (hours, closed days, doctors, signing, MFA, roles), forms mode (an iPad locked to forms for patients).
 
-Not yet: live message updates, the minimum-version gate, kiosk mode, licensed outcome scores, a direct AES provider link, the GoodX link.
+Not yet: live message updates, the minimum-version gate, licensed outcome scores, a direct AES provider link, the GoodX link.
 
 Timings are estimates for a one- or two-person team. **Real patient data waits for the end of Phase 1.**
 
@@ -50,7 +53,7 @@ Timings are estimates for a one- or two-person team. **Real patient data waits f
 
 **The practice**
 
-- [ ] **D-U-N-S number** (free; can take up to 28 days). It gates Google Play, Android developer verification and Apple.
+- [ ] **D-U-N-S number** (free; up to 7 working days for Apple). It gates Google Play, Android developer verification and Apple.
 - [ ] **Google Play Console organization account** (US$25). Register the package name and the signing key's SHA-256 for **developer verification**, which goes global in 2027.
 - [ ] **Expo organization account** with two-factor sign-in.
 - [ ] **Information Officer** registered on the Information Regulator's eServices portal. **PAIA manual** current. **Personal information impact assessment** started.
@@ -173,12 +176,8 @@ Timings are estimates for a one- or two-person team. **Real patient data waits f
 
 **Gate:** a sideloaded install upgrades in place from Play.
 
-### Phase 5: iOS and integration (months 9–12+)
+### Phase 5: integration (iOS moved to the front: [IPAD-PLAN.md](IPAD-PLAN.md))
 
-- [ ] **Apple Developer Program as an organization** (US$99 a year; D-U-N-S and a website on the practice's domain).
-- [ ] **iOS build:** prepared (app-switcher protection, the lock over open documents, Photos, A4 printing). Still to do: try it on a real iPad ([IPAD.md](IPAD.md)).
-- [ ] **TestFlight, then the App Store** (Unlisted is an option).
-- [ ] **Until iOS ships:** iPhone patients can use a home-screen web app.
 - [ ] **GoodX partner API**, if granted (D3).
 - [ ] **Accredited AES** for sick notes and scripts (D6): the doctor can already sign the PDF with the provider and add it in the app ([SIGNING.md](SIGNING.md)). Next, once there is an account: do it through the provider's API on the server.
 

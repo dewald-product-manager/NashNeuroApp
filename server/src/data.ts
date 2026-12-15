@@ -198,7 +198,7 @@ export function planOf(body: Record<string, unknown>): Plan {
 }
 
 /** What the database refused, in a form the app can show. Its own sentences pass; details and hints never do. */
-function explain(error: unknown): never {
+export function explain(error: unknown): never {
   const { code, message } = error as { code?: string; message?: string };
   if (error instanceof ApiError || typeof code !== 'string') throw error;
   if (code === '42501') {

@@ -10,6 +10,7 @@ import { backend } from '@/lib/backend';
 
 type Item = {
   id: string; reference: string; created_at: string; status: string; score: number | null;
+  given_first_names: string | null; given_surname: string | null;
   form_templates: { title: string } | null; patients: { first_names: string | null; surname: string } | null;
 };
 
@@ -17,12 +18,18 @@ async function load(status: string, limit: number) {
   return (await must(
     backend
       .from('form_submissions')
-      .select('id, reference, created_at, status, score, form_templates(title), patients(first_names, surname)')
+      .select('id, reference, created_at, status, score, given_first_names, given_surname, form_templates(title), patients(first_names, surname)')
       .eq('status', status)
       .order('created_at', { ascending: status === 'submitted' })
       // One more than shown, to know whether there are more.
       .limit(limit + 1),
   )) as unknown as Item[];
+}
+
+/** Whose file it is in, or the name that was typed on the practice's iPad. */
+function whose(s: Item): string {
+  if (s.patients) return [s.patients.first_names, s.patients.surname].filter(Boolean).join(' ');
+  return s.given_surname ? `${s.given_first_names} ${s.given_surname}` : 'account not linked yet';
 }
 
 export default function Submissions() {
@@ -42,8 +49,9 @@ export default function Submissions() {
         {data?.slice(0, limit).map((s) => (
           <Row
             key={s.id}
-            title={`${s.form_templates?.title ?? 'Form'}: ${s.patients ? [s.patients.first_names, s.patients.surname].filter(Boolean).join(' ') : 'account not linked yet'}`}
+            title={`${s.form_templates?.title ?? 'Form'}: ${whose(s)}`}
             subtitle={`${formatDateTime(s.created_at)} · ${s.reference}${s.score !== null ? ` · score ${s.score}` : ''}`}
+            badge={s.given_surname && !s.patients ? { text: 'No file yet', tone: 'attention' } : undefined}
             onPress={() => router.push({ pathname: '/submission/[id]', params: { id: s.id } })}
           />
         ))}

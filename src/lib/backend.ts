@@ -25,6 +25,18 @@ export type Session = {
   recovery: boolean;
 };
 
+/**
+ * This device is locked to a few forms, for patients to fill in. The token stands for the device, not for a person:
+ * the server gives it the questions and takes answers, and refuses everything else.
+ */
+export type FormsDevice = { token: string; name: string };
+export type FormToSend = {
+  template_id: string;
+  /** The same for every try at sending the same answers, so the server keeps them once. */
+  attempt: string;
+  first_names: string; surname: string; birth_date: string; answers: Record<string, unknown>; signed_name: string | null;
+};
+
 const STORAGE_KEY = 'nns.session';
 const NO_CONNECTION: BackendError = { code: 'no_connection', message: 'network request failed' };
 const TOO_SLOW: BackendError = { code: 'too_slow', message: 'network request timed out' };
@@ -39,31 +51,39 @@ const REPEATABLE = ['available_slots', 'log_patient_view', 'mark_thread_read', '
 // ------------------------------------------------------------------ session
 
 let session: Session | null = null;
+/** Never together with a session: whoever is signed in is gone before patients get the device. */
+let formsDevice: FormsDevice | null = null;
 let restoring: Promise<void> | null = null;
 /** A code from the authenticator app replaces the token; other requests wait for that before they judge a refusal. */
 let replacing: Promise<unknown> | null = null;
-const listeners = new Set<(next: Session | null) => void>();
+const listeners = new Set<(next: Session | null, device: FormsDevice | null) => void>();
 
-/** Reads the session kept on the device, once. */
+/** Reads what is kept on the device, once: the session, or that it is locked to forms. */
 const restored = () =>
   (restoring ??= secureStorage.getItem(STORAGE_KEY).then(
     (text) => {
-      session ??= text ? (JSON.parse(text) as Session) : null;
+      const kept = text ? (JSON.parse(text) as Session | { forms_mode: FormsDevice }) : null;
+      if (session || formsDevice || !kept) return;
+      if ('forms_mode' in kept) formsDevice = kept.forms_mode;
+      else session = kept;
     },
   ).catch(() => undefined)); // Unreadable: signed out.
 
 /** Saving takes several steps, so one waits for the other: a late save must never bring back who signed out. */
 let saving: Promise<void> = Promise.resolve();
 
-async function setSession(next: Session | null) {
+async function keep(next: Session | null, device: FormsDevice | null) {
   session = next;
-  listeners.forEach((tell) => tell(next));
+  formsDevice = device;
+  listeners.forEach((tell) => tell(next, device));
+  const kept = device ? { forms_mode: device } : next;
   saving = saving
-    .then(() => (next ? secureStorage.setItem(STORAGE_KEY, JSON.stringify(next)) : secureStorage.removeItem(STORAGE_KEY)))
+    .then(() => (kept ? secureStorage.setItem(STORAGE_KEY, JSON.stringify(kept)) : secureStorage.removeItem(STORAGE_KEY)))
     // Not saved: the person stays signed in until the app closes.
     .catch(() => undefined);
   await saving;
 }
+const setSession = (next: Session | null) => keep(next, null);
 
 // ----------------------------------------------------------------- requests
 
@@ -230,8 +250,8 @@ const auth = {
     return session;
   },
 
-  /** Called after every change: signed in, signed out, authenticator code accepted, new password saved. */
-  onChange(tell: (next: Session | null) => void): () => void {
+  /** Called after every change: signed in, signed out, locked to forms, authenticator code accepted, new password saved. */
+  onChange(tell: (next: Session | null, device: FormsDevice | null) => void): () => void {
     listeners.add(tell);
     return () => listeners.delete(tell);
   },
@@ -313,10 +333,58 @@ const auth = {
   /** This device only. It works without a connection: the session is removed here before the server is told. */
   async signOut(): Promise<void> {
     await restored();
+    if (formsDevice) return;
     const token = session?.access_token;
     asker = null;
     await setSession(null);
     if (token) void once('auth/sign-out', token, { body: {} });
+  },
+};
+
+// --------------------------------------------------------------- forms mode
+
+const asDevice = (path: string, body: unknown = {}) => once(`forms-mode/${path}`, formsDevice?.token ?? null, { body });
+
+const formsMode = {
+  /** Set while this device is locked to forms. */
+  async device(): Promise<FormsDevice | null> {
+    await restored();
+    return formsDevice;
+  },
+
+  /**
+   * Locks this device to some forms. The server ends the staff session in the same step, so nothing on the device
+   * can reach a patient file any more, whatever the app shows.
+   */
+  async lock(password: string, name: string, forms: string[]): Promise<Failed> {
+    const work = ask('forms-mode/lock', { body: { password, name, forms }, replaces: true }).then(async ({ body, error }): Promise<Failed> => {
+      if (!error) await keep(null, body.forms_mode);
+      return { error };
+    });
+    // Other requests on their way are refused from now on: they wait, and then find nobody signed in.
+    replacing = work;
+    const result = await work;
+    if (replacing === work) replacing = null;
+    // It may have been locked all the same. Then nobody is signed in any more, and the app must show that now.
+    if (unanswered(result.error)) await auth.refresh();
+    return result;
+  },
+
+  /** Gives the whole app back, to anyone who works at the practice. */
+  async unlock(email: string, password: string, code: string): Promise<Failed> {
+    const { body, error } = await asDevice('unlock', { email, password, code });
+    if (!error) await setSession(body.session);
+    return { error };
+  },
+
+  async forms(): Promise<{ data: any[] | null; error: BackendError | null }> {
+    const { body, error } = await asDevice('list');
+    return { data: error ? null : body.forms, error };
+  },
+
+  async send(form: FormToSend): Promise<{ reference: string | null; error: BackendError | null }> {
+    const { body, error } = await asDevice('send', form);
+    return { reference: error ? null : body.reference, error };
   },
 };
 
@@ -348,5 +416,6 @@ export const backend = {
     return { url: error ? null : body.checkout_url, error };
   },
   auth,
+  formsMode,
   files,
 };

@@ -1,6 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
 
-import { backend, type Session } from '@/lib/backend';
+import { backend, type FormsDevice, type Session } from '@/lib/backend';
 import { env } from '@/lib/env';
 import { clearViewedFiles } from '@/lib/files';
 import { clearReminderNotifications } from '@/lib/reminders';
@@ -18,11 +18,13 @@ export type Profile = {
  * 'index' while the account is still loading. This only shapes navigation: the database refuses
  * staff data to patients, and to staff without MFA, whatever the app shows.
  */
-export type Area = 'index' | '(auth)' | 'mfa' | 'new-password' | '(patient)' | '(staff)';
+export type Area = 'index' | 'forms-mode' | '(auth)' | 'mfa' | 'new-password' | '(patient)' | '(staff)';
 
 type AuthState = {
   area: Area;
   session: Session | null;
+  /** This device is locked to forms for patients. Nobody is signed in then. */
+  formsDevice: FormsDevice | null;
   profile: Profile | null;
   /** Reception, the doctor or an admin: decides which screens to show, nothing more. */
   isStaff: boolean;
@@ -47,6 +49,7 @@ type Loaded = { userId: string; profile: Profile | null; mfaRequired: boolean };
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [sessionReady, setSessionReady] = useState(!env.isConfigured);
   const [session, setSession] = useState<Session | null>(null);
+  const [formsDevice, setFormsDevice] = useState<FormsDevice | null>(null);
   // Which account the loaded details belong to, so stale details are never shown for a new sign-in.
   const [loaded, setLoaded] = useState<Loaded | null>(null);
   const [failedFor, setFailedFor] = useState<string | null>(null);
@@ -57,14 +60,15 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     if (!env.isConfigured) return;
     clearViewedFiles();
 
-    backend.auth.getSession().then((kept) => {
+    void Promise.all([backend.auth.getSession(), backend.formsMode.device()]).then(([kept, device]) => {
+      setFormsDevice(device);
       setRestoredUser(kept?.user.id ?? null);
       setSession(kept);
       setSessionReady(true);
       // Time may have run out while the app was closed, or the practice may have ended the session.
       if (kept) void backend.auth.refresh();
     });
-    return backend.auth.onChange((next) => {
+    return backend.auth.onChange((next, device) => {
       if (!next) {
         // Signed out, by the person or by the server: nothing about them stays on the device.
         setRestoredUser(null);
@@ -72,6 +76,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         void clearReminderNotifications();
       }
       setSession(next);
+      setFormsDevice(device);
     });
   }, []);
 
@@ -137,7 +142,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const staffVerified = isStaff && (session?.aal === 'aal2' || current?.mfaRequired === false);
 
   let area: Area;
-  if (loading) area = 'index';
+  // Before anything else: a device in patients' hands shows the forms and nothing more, also after a restart.
+  if (formsDevice) area = 'forms-mode';
+  else if (loading) area = 'index';
   else if (!session) area = '(auth)';
   // Staff pass their second step before anything else, including a new password.
   else if (isStaff && !staffVerified) area = 'mfa';
@@ -148,6 +155,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     () => ({
       area,
       session,
+      formsDevice,
       profile,
       isStaff,
       isDoctor: role === 'doctor',
@@ -158,7 +166,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       refreshMfa,
       signOut,
     }),
-    [area, session, profile, isStaff, role, refreshMfa, retry, userId, failedFor, restoredUser],
+    [area, session, formsDevice, profile, isStaff, role, refreshMfa, retry, userId, failedFor, restoredUser],
   );
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;

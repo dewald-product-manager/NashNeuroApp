@@ -19,7 +19,7 @@ The public website lives in a separate repo (`NashNeuroSurgery`). It deliberatel
 | Email | Resend: sign-up and password codes, security notices ([docs/EMAIL.md](docs/EMAIL.md)) |
 | Payments | Paystack (rand), through the server; card details never touch the app |
 | Builds | EAS Build in the cloud: no Android SDK or Java needed on this machine |
-| First release | A sideloaded APK installed by QR code; Google Play after the first version |
+| First release | The practice's iPads ([docs/IPAD-PLAN.md](docs/IPAD-PLAN.md)); Android later, as an APK and then on Google Play |
 
 ## Layout
 
@@ -30,6 +30,7 @@ src/
     index.tsx           Sends people to sign-in, MFA, the patient area or the staff area
     mfa.tsx             Staff authenticator set-up and code check
     (auth)/             Sign in, create an account, forgot password
+    forms-mode.tsx      An iPad locked to forms for patients: the only screen it has
     new-password.tsx    The last step of a password reset
     (patient)/(tabs)/   Home, Forms, My file, Messages, Profile
     (patient)/          Form, upload, booking, payments, sick note, prescription, privacy…
@@ -76,7 +77,8 @@ Builds run in the Expo cloud (EAS), because Expo can't build locally on Windows.
 
 ```bash
 npm run build:preview  # Test APK for the team (any phone or tablet)
-npm run build:ipad     # The same for iPads registered with Apple (docs/IPAD.md)
+npm run testflight     # iPads: builds and sends it to TestFlight (docs/IPAD.md)
+npm run build:ipad     # iPads without TestFlight
 npm run build:apk      # The patient APK, installed by QR code (32- and 64-bit phones)
 npm run build:play     # App bundle (.aab) for Google Play, later
 ```
@@ -93,6 +95,7 @@ Each profile sets `APP_BUILD_PROFILE`, which [app.config.ts](app.config.ts) read
 - **Sign-in:** a failed sign-in never reveals whether an email is registered; nor do the sign-up and reset screens. New accounts and new passwords need a code sent by email, which works only on the device that asked for it. A new password signs out every other device.
 - **Roles:** come from the database, never from the device. The app's route guards only shape navigation; **row-level security on the server is the real control**.
 - **Staff MFA:** staff, the doctor and admins must use an authenticator app; the database refuses patient data to a staff session without it.
+- **Forms mode:** an iPad that patients hold has no staff session. The server deletes it when the iPad is locked, and the token that replaces it can only read the chosen forms' questions and send answers. Only staff can unlock it, with a full sign-in ([docs/IPAD.md](docs/IPAD.md)).
 - **Audit:** every staff view and change of a patient's file is logged, append-only; patients can see who opened their file (POPIA s23).
 - **Files:** patient uploads wait in quarantine until reception checks them; files are sent only to someone signed in who may see them, open from a private cache and are deleted at sign-out. There are no links.
 - **Notifications:** reminders on the phone say only "You have a reminder from the practice"; no health details on the lock screen.

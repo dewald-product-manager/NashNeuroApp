@@ -7,7 +7,7 @@ import { ScreenCaptureGuard } from '@/components/ScreenCaptureGuard';
 import { AppLockProvider } from '@/providers/AppLockProvider';
 import { AuthProvider, useAuth } from '@/providers/AuthProvider';
 
-const AREAS = ['(auth)', 'mfa', 'new-password', '(patient)', '(staff)'] as const;
+const AREAS = ['forms-mode', '(auth)', 'mfa', 'new-password', '(patient)', '(staff)'] as const;
 
 function RootNavigator() {
   const { area } = useAuth();

@@ -162,7 +162,12 @@ export const TABLES: Record<string, Record<string, string>> = {
     "reviewed_by": "uuid",
     "reviewed_at": "timestamp with time zone",
     "filed_at": "timestamp with time zone",
-    "created_at": "timestamp with time zone"
+    "created_at": "timestamp with time zone",
+    "device_id": "uuid",
+    "device_attempt": "uuid",
+    "given_first_names": "text",
+    "given_surname": "text",
+    "given_birth_date": "date"
   },
   "form_templates": {
     "id": "uuid",
@@ -177,6 +182,15 @@ export const TABLES: Record<string, Record<string, string>> = {
     "active": "boolean",
     "created_by": "uuid",
     "created_at": "timestamp with time zone"
+  },
+  "forms_devices": {
+    "id": "uuid",
+    "name": "text",
+    "form_slugs": "text[]",
+    "locked_by": "uuid",
+    "created_at": "timestamp with time zone",
+    "seen_at": "timestamp with time zone",
+    "ended_at": "timestamp with time zone"
   },
   "message_threads": {
     "id": "uuid",
@@ -495,6 +509,12 @@ export const LINKS: { from: string; column: string; to: string; toColumn: string
   },
   {
     "from": "form_submissions",
+    "column": "device_id",
+    "to": "forms_devices",
+    "toColumn": "id"
+  },
+  {
+    "from": "form_submissions",
     "column": "patient_id",
     "to": "patients",
     "toColumn": "id"
@@ -509,6 +529,12 @@ export const LINKS: { from: string; column: string; to: string; toColumn: string
     "from": "form_submissions",
     "column": "template_id",
     "to": "form_templates",
+    "toColumn": "id"
+  },
+  {
+    "from": "forms_devices",
+    "column": "locked_by",
+    "to": "profiles",
     "toColumn": "id"
   },
   {
@@ -685,6 +711,13 @@ export const FUNCTIONS: Record<string, { args: Record<string, string>; returns: 
       "p_what": "text"
     },
     "returns": "nothing"
+  },
+  "make_file_for_form": {
+    "args": {
+      "p_form": "uuid",
+      "p_details": "jsonb"
+    },
+    "returns": "value"
   },
   "mark_thread_read": {
     "args": {

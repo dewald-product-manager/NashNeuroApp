@@ -16,7 +16,7 @@ An AES is a signature made with a certificate from a provider [accredited by SAA
 
 ## What the app does for every document
 
-- Only the doctor named on it can issue it, with a **new code from their authenticator app**, checked by the database. An unattended tablet cannot sign.
+- Only the doctor named on it can issue it, with a **new code from their authenticator app**, checked by the database. For ten minutes after a code was typed, the device's own fingerprint, face or passcode is enough, so **don't put a shared iPad down in that time**. A fresh code for every signature comes next ([IPAD-PLAN.md](IPAD-PLAN.md), item 2).
 - It is issued exactly as it was on the doctor's screen, or not at all if a colleague changed it meanwhile.
 - The content is **frozen** with a fingerprint (SHA-256). It can be cancelled with a reason, never edited.
 - Each signature, added signed PDF and cancellation is written to a **signing record nobody can change**: who, HPCSA number, when, how, from which address and device.

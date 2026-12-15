@@ -5,6 +5,7 @@ import { Button } from '@/components/Button';
 import { ConfirmButton } from '@/components/ConfirmButton';
 import { DateField, TextField } from '@/components/inputs';
 import { Screen } from '@/components/Screen';
+import { FormsMode } from '@/components/staff/FormsMode';
 import { TimeField, typedToTime } from '@/components/staff/TimeField';
 import { Body, Card, Chips, Heading, Label, Loaded, Notice, Row } from '@/components/ui';
 import { checkField, tidyField } from '@/forms/field-rules';
@@ -397,6 +398,7 @@ export default function Settings() {
   const { data, loading, error, reload } = useLoad(load);
   return (
     <Screen underHeader onRefresh={reload}>
+      <FormsMode />
       <Loaded loading={loading} error={error}>
         {data ? (
           <>

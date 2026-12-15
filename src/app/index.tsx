@@ -10,6 +10,7 @@ import { colors } from '@/theme';
 
 /** The first screen of each area. */
 const HOME = {
+  'forms-mode': '/forms-mode',
   '(auth)': '/sign-in',
   mfa: '/mfa',
   'new-password': '/new-password',

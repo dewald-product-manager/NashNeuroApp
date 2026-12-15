@@ -163,3 +163,77 @@ test('when the answer is lost, what was saved is not reported as not sent', asyn
   assert.equal((await backend.rpc('start_thread', {})).error?.code, 'no_answer');
   assert.equal((await t.sql('select 1 from public.consents')).length, before + 1, 'it was saved');
 });
+
+// -------------------------------------------------------------- forms mode
+
+const staffSignedIn = async (email: string) => {
+  const who = await t.member(email, 'staff');
+  await t.sql('update auth.factors set last_step = 0');
+  assert.equal((await backend.auth.signIn(email, PASSWORD)).error, null);
+  assert.equal((await backend.auth.secondStep(who.factorId, codeAt(who.secret))).error, null);
+  await t.sql('update auth.factors set last_step = 0');
+  return who;
+};
+/** As if the app was closed and opened again: only what is stored is left. */
+let starts = 0;
+const restarted = async () =>
+  ((await import(`../../src/lib/backend.ts?start=${++starts}`)) as typeof import('../../src/lib/backend.ts')).backend;
+
+test('locked to forms: nobody is signed in, also after a restart, and only staff bring the app back', async () => {
+  const who = await staffSignedIn('kiosk@example.test');
+  const told: [boolean, string | undefined][] = [];
+  const stop = backend.auth.onChange((session, device) => told.push([session !== null, device?.name]));
+  assert.equal((await backend.formsMode.lock('not the password', 'Front desk', ['pain-score'])).error?.code, 'wrong_password');
+  assert.ok(await backend.auth.getSession(), 'still signed in');
+  assert.equal(told.length, 0);
+
+  assert.equal((await backend.formsMode.lock(PASSWORD, 'Front desk', ['pain-score'])).error, null);
+  stop();
+  assert.deepEqual(told, [[false, 'Front desk']], 'one change: no moment with both, or with neither');
+  const kept = [...stored.values()].join();
+  assert.ok(!kept.includes('access_token') && !kept.includes(who.email), 'no trace of the staff session on the device');
+
+  for (const app of [backend, await restarted()]) {
+    assert.equal(await app.auth.getSession(), null);
+    assert.equal((await app.formsMode.device())?.name, 'Front desk');
+    assert.equal((await app.from('patients').select('id')).error?.code, 'session_expired');
+    await app.auth.signOut();
+    assert.equal((await app.formsMode.device())?.name, 'Front desk', 'neither a refusal nor signing out opens it');
+    assert.equal((await app.formsMode.forms()).data?.length, 1);
+  }
+  assert.equal((await backend.formsMode.unlock(who.email, PASSWORD, '000000')).error?.code, 'otp_expired');
+  assert.ok(await backend.formsMode.device());
+  assert.equal((await backend.formsMode.unlock(who.email, PASSWORD, codeAt(who.secret))).error, null);
+  assert.equal(await backend.formsMode.device(), null);
+  assert.equal((await backend.auth.getSession())?.aal, 'aal2');
+  assert.equal((await (await restarted()).formsMode.device()), null);
+});
+
+test('an answer that comes back while the iPad is being locked changes nothing', async () => {
+  const who = await staffSignedIn('late@example.test');
+  const seen: boolean[] = [];
+  const stop = backend.auth.onChange((session, device) => seen.push(Boolean(session || device)));
+  // The server has locked the iPad, but its answer is still on its way when another request is refused.
+  between = async (path, answer) => {
+    if (path === 'forms-mode/lock') await new Promise((r) => setTimeout(r, 150));
+    return answer;
+  };
+  const lock = backend.formsMode.lock(PASSWORD, 'Front desk', ['pain-score']);
+  while ((await t.sql('select 1 from public.forms_devices d join public.profiles p on p.id = d.locked_by where p.id = $1', [who.id])).length === 0) await step();
+  const late = await soon(Promise.resolve(backend.from('patients').select('id')));
+  assert.equal(late.error?.code, 'session_expired');
+  assert.equal((await lock).error, null);
+  stop();
+  assert.deepEqual(seen, [true], 'the sign-in page never flashes by');
+  assert.equal((await backend.formsMode.unlock(who.email, PASSWORD, codeAt(who.secret))).error, null);
+});
+
+test('the answer to locking got lost: nobody is signed in any more', async () => {
+  await staffSignedIn('lost-lock@example.test');
+  between = async (path, answer) => {
+    if (path === 'forms-mode/lock') throw new Error('connection lost');
+    return answer;
+  };
+  assert.equal((await backend.formsMode.lock(PASSWORD, 'Front desk', ['pain-score'])).error?.code, 'no_connection');
+  assert.equal(await backend.auth.getSession(), null);
+});
