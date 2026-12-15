@@ -29,14 +29,17 @@ const FIELDS: { key: keyof PatientFile; label: string; rule?: string; multiline?
 ];
 
 function DetailsForm({ file }: { file: PatientFile }) {
-  const [values, setValues] = useState<Record<string, string>>(
+  // What the form opened with, even if the file loads again meanwhile: only the person's own changes are sent.
+  const [before] = useState<Record<string, string>>(() =>
     Object.fromEntries(FIELDS.map((f) => [f.key, String(file[f.key] ?? '')])),
   );
+  const [values, setValues] = useState(before);
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
 
   async function save() {
+    setProblem(null);
     const found: Record<string, string> = {};
     for (const f of FIELDS) {
       const p = f.rule ? checkField(f.rule, values[f.key]) : '';
@@ -45,8 +48,9 @@ function DetailsForm({ file }: { file: PatientFile }) {
     setErrors(found);
     if (Object.keys(found).length) return;
     setBusy(true);
+    // A cleared field goes as '': the server leaves out only what is not sent.
     const details = Object.fromEntries(
-      FIELDS.filter((f) => values[f.key]?.trim()).map((f) => [f.key, f.rule ? tidyField(f.rule, values[f.key]) : values[f.key]!.trim()]),
+      FIELDS.filter((f) => values[f.key] !== before[f.key]).map((f) => [f.key, f.rule ? tidyField(f.rule, values[f.key]) : values[f.key]!.trim()]),
     );
     const { error } = await supabase.rpc('update_my_details', { p_patient: file.id, p_details: details });
     setBusy(false);

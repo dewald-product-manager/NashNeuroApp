@@ -1,5 +1,6 @@
 import { useState } from 'react';
-import { Linking, Platform, StyleSheet, Text } from 'react-native';
+import { Linking, PixelRatio, Platform, StyleSheet, Text, View } from 'react-native';
+import makeQr from 'qrcode-generator';
 
 import { Button } from '@/components/Button';
 import { TextField } from '@/components/inputs';
@@ -19,6 +20,45 @@ async function loadFactor() {
   return { verifiedId: verified?.id ?? null };
 }
 
+/** Each row of a QR code as run lengths, light first: light, dark, light, ... with the 4 light modules a scanner needs around it. */
+function qrRows(text: string): number[][] {
+  const qr = makeQr(0, 'M');
+  qr.addData(text);
+  qr.make();
+  const n = qr.getModuleCount();
+  return Array.from({ length: n + 8 }, (_, r) => {
+    const runs = [0];
+    let dark = false;
+    for (let c = 0; c < n + 8; c++) {
+      const inside = r >= 4 && c >= 4 && r < n + 4 && c < n + 4;
+      if ((inside && qr.isDark(r - 4, c - 4)) !== dark) {
+        dark = !dark;
+        runs.push(0);
+      }
+      runs[runs.length - 1]! += 1;
+    }
+    return runs;
+  });
+}
+
+/** Drawn with plain views, so it needs no native module. The key inside never leaves the device. */
+function QrCode({ text }: { text: string }) {
+  const rows = qrRows(text);
+  // Whole pixels, or thin light lines appear between the rows.
+  const size = PixelRatio.roundToNearestPixel(220 / rows.length);
+  return (
+    <View accessible accessibilityRole="image" accessibilityLabel="QR code to scan with your authenticator app" style={styles.qr}>
+      {rows.map((runs, r) => (
+        <View key={r} style={styles.qrRow}>
+          {runs.map((length, i) => (
+            <View key={i} style={{ width: length * size, height: size, backgroundColor: i % 2 === 1 ? '#000000' : '#FFFFFF' }} />
+          ))}
+        </View>
+      ))}
+    </View>
+  );
+}
+
 /**
  * Staff see patient data only after a second factor: a 6-digit code from an
  * authenticator app. The database checks the session's assurance level (aal2)
@@ -31,6 +71,7 @@ export default function Mfa() {
   const [code, setCode] = useState('');
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
+  const [openProblem, setOpenProblem] = useState<string | null>(null);
 
   async function startEnrolment() {
     setBusy(true);
@@ -41,11 +82,19 @@ export default function Mfa() {
     setEnrolment({ factorId: enrolled.id, secret: enrolled.totp.secret, uri: enrolled.totp.uri });
   }
 
+  function openAuthenticator() {
+    if (!enrolment) return;
+    setOpenProblem(null);
+    Linking.openURL(enrolment.uri).catch(() =>
+      setOpenProblem('There is no authenticator app on this device. Install one, or scan the code with your phone.'),
+    );
+  }
+
   async function verify() {
+    setProblem(null);
     const factorId = enrolment?.factorId ?? data?.verifiedId;
     if (!factorId || !/^\d{6}$/.test(code.trim())) return setProblem('Enter the 6-digit code from your authenticator app.');
     setBusy(true);
-    setProblem(null);
     const { error: e } = await supabase.auth.mfa.challengeAndVerify({ factorId, code: code.trim() });
     if (e) {
       setBusy(false);
@@ -65,13 +114,16 @@ export default function Mfa() {
               <Card tone="highlight">
                 <Heading>Set up your authenticator app</Heading>
                 <Body>
-                  Install an authenticator app (Google Authenticator or Microsoft Authenticator) on your own phone, add an
-                  account, and enter this key. Then type the 6-digit code it shows.
+                  Install an authenticator app (Google Authenticator or Microsoft Authenticator) on your own phone. In it,
+                  add an account and scan this code. Then type the 6-digit code it shows.
                 </Body>
+                <QrCode text={enrolment.uri} />
+                <Body muted>Cannot scan it? Type this key into the authenticator app instead:</Body>
                 <Text selectable style={styles.secret}>{enrolment.secret.replace(/(.{4})/g, '$1 ').trim()}</Text>
                 {Platform.OS !== 'web' ? (
-                  <Button label="Open in authenticator app" variant="secondary" onPress={() => Linking.openURL(enrolment.uri)} />
+                  <Button label="Open the authenticator app on this device" variant="secondary" onPress={openAuthenticator} />
                 ) : null}
+                {openProblem ? <Notice tone="error">{openProblem}</Notice> : null}
               </Card>
             ) : (
               <Body>Staff accounts need a second step. Type the 6-digit code from your authenticator app.</Body>
@@ -97,5 +149,7 @@ export default function Mfa() {
 }
 
 const styles = StyleSheet.create({
+  qr: { alignSelf: 'center', backgroundColor: '#FFFFFF' },
+  qrRow: { flexDirection: 'row' },
   secret: { fontSize: 20, fontFamily: Platform.select({ android: 'monospace', ios: 'Menlo', default: 'monospace' }), color: colors.ink, letterSpacing: 1 },
 });

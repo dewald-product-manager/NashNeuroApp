@@ -53,6 +53,7 @@ export default function Appointments() {
 
   async function cancel(a: Appointment) {
     if (!(await confirm(`Cancel your booking on ${formatDateTime(a.starts_at)}?`))) return;
+    setProblem(null);
     const { error: cancelError } = await supabase.rpc('cancel_my_appointment', { p_id: a.id });
     if (cancelError) setProblem(errorText(cancelError));
     reload();

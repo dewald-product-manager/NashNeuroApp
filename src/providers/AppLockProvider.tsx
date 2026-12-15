@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
-import { AppState, Platform, StyleSheet, Text, View } from 'react-native';
+import { AppState, BackHandler, Platform, StyleSheet, Text, View } from 'react-native';
 import * as LocalAuthentication from 'expo-local-authentication';
 
 import { Button } from '@/components/Button';
@@ -10,7 +10,8 @@ import { colors, spacing } from '@/theme';
 const LOCK_AFTER_MS = 60_000;
 
 /**
- * Locks a signed-in app after it has been in the background.
+ * Locks a signed-in app after it has been in the background, and whenever it starts
+ * with someone still signed in: closing the app and opening it again is no way past the lock.
  *
  * The device's own lock (fingerprint, face or PIN) unlocks it. A device with
  * no screen lock at all cannot protect the data, so the person is signed out
@@ -20,26 +21,39 @@ const LOCK_AFTER_MS = 60_000;
  * the secure keystore that only a successful fingerprint/PIN check releases.
  */
 export function AppLockProvider({ children }: { children: ReactNode }) {
-  const { session, signOut } = useAuth();
+  const { session, signOut, restored } = useAuth();
   // The lock belongs to the account that was signed in when it engaged, so a
   // sign-out (or a different person signing in) never inherits it.
   const [lockedFor, setLockedFor] = useState<string | null>(null);
+  // Whoever was still signed in at start and has since unlocked the app.
+  const [openedFor, setOpenedFor] = useState<string | null>(null);
   const backgroundedAt = useRef<number | null>(null);
   const userId = session?.user.id ?? null;
 
   const unlock = useCallback(async () => {
     const level = await LocalAuthentication.getEnrolledLevelAsync();
     if (level === LocalAuthentication.SecurityLevel.NONE) {
-      setLockedFor(null);
+      // Signed out first, uncovered after: the other way round shows the file while signing out.
       await signOut();
+      setLockedFor(null);
       return;
     }
     const result = await LocalAuthentication.authenticateAsync({
       promptMessage: 'Unlock NashNeuroSpine',
       disableDeviceFallback: false,
     });
-    if (result.success) setLockedFor(null);
-  }, [signOut]);
+    if (result.success) {
+      setLockedFor(null);
+      setOpenedFor(userId);
+    }
+  }, [signOut, userId]);
+
+  const startLock = Platform.OS !== 'web' && restored && openedFor !== userId;
+  useEffect(() => {
+    // The state changes only after the person answers the system prompt.
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    if (startLock) void unlock();
+  }, [startLock, unlock]);
 
   useEffect(() => {
     if (Platform.OS === 'web' || !userId) return;
@@ -58,7 +72,14 @@ export function AppLockProvider({ children }: { children: ReactNode }) {
     return () => sub.remove();
   }, [userId, unlock]);
 
-  const showLock = lockedFor !== null && lockedFor === userId;
+  const showLock = startLock || (lockedFor !== null && lockedFor === userId);
+
+  useEffect(() => {
+    if (!showLock || Platform.OS === 'web') return;
+    // The back button must not move the screens behind the lock.
+    const sub = BackHandler.addEventListener('hardwareBackPress', () => true);
+    return () => sub.remove();
+  }, [showLock]);
 
   return (
     <>
@@ -71,9 +92,9 @@ export function AppLockProvider({ children }: { children: ReactNode }) {
           <Button
             label="Sign out"
             variant="secondary"
-            onPress={() => {
+            onPress={async () => {
+              await signOut();
               setLockedFor(null);
-              void signOut();
             }}
           />
         </View>

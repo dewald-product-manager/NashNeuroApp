@@ -2,6 +2,7 @@ import type { ReactNode } from 'react';
 import { ActivityIndicator, Pressable, StyleSheet, Text, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 
+import { useTablet } from '@/lib/useTablet';
 import { colors, minTouchTarget, radius, spacing } from '@/theme';
 
 export function Card({ children, tone = 'plain' }: { children: ReactNode; tone?: 'plain' | 'highlight' }) {
@@ -77,14 +78,18 @@ type RowProps = {
 
 /** One line in a list: a title, an optional second line, and a badge or detail on the right. */
 export function Row({ title, subtitle, detail, badge, icon, onPress }: RowProps) {
+  // A long badge on a phone leaves the text a few letters wide, so it goes underneath there.
+  const under = !useTablet() && (badge?.text.length ?? 0) > 12;
+  const label = badge ? <Badge tone={badge.tone}>{badge.text}</Badge> : null;
   const content = (
     <>
       {icon ? <Ionicons name={icon} size={24} color={colors.ink} /> : null}
       <View style={styles.rowText}>
         <Text style={styles.rowTitle}>{title}</Text>
         {subtitle ? <Text style={styles.rowSubtitle}>{subtitle}</Text> : null}
+        {under ? <View style={styles.hug}>{label}</View> : null}
       </View>
-      {badge ? <Badge tone={badge.tone}>{badge.text}</Badge> : null}
+      {under ? null : label}
       {detail ? <Text style={styles.rowDetail}>{detail}</Text> : null}
       {onPress ? <Ionicons name="chevron-forward" size={20} color={colors.slate} /> : null}
     </>
@@ -131,7 +136,7 @@ export function ActionGrid({ actions }: { actions: { label: string; icon: keyof 
         >
           <Ionicons name={a.icon} size={28} color={colors.ink} />
           <Text style={styles.tileText}>{a.label}</Text>
-          {a.count ? <Badge tone="attention">{String(a.count)}</Badge> : null}
+          {a.count ? <View style={styles.hug}><Badge tone="attention">{String(a.count)}</Badge></View> : null}
         </Pressable>
       ))}
     </View>
@@ -199,6 +204,7 @@ const styles = StyleSheet.create({
   rowDetail: { fontSize: 14, color: colors.slate },
   badge: { paddingHorizontal: spacing.sm, paddingVertical: 2, borderRadius: radius.sm },
   badgeText: { fontSize: 13, fontWeight: '600' },
+  hug: { alignSelf: 'flex-start' },
   grid: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm },
   tile: {
     flexGrow: 1,

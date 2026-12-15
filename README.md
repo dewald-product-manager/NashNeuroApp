@@ -7,7 +7,7 @@ The patient and practice app for Dr Nash Munthree's neurosurgery and spine pract
 
 The public website lives in a separate repo (`NashNeuroSurgery`). It deliberately holds no health data; this app is the "authenticated patient services" that repo's `docs/future-modules.md` sets aside.
 
-> **Status:** first working version, for testing with made-up data only. The patient and practice features above are built, and every database access rule is tested (`npm test`). Booking, payments and issuing live in the app's own database for now; GoodX integration comes later. Not yet built: live message updates, the minimum-version gate, kiosk mode, licensed outcome scores, the accredited e-signature (AES) link and the GoodX link. **[docs/PLAN.md](docs/PLAN.md)** has the decisions and the phased roadmap; [the research report](reports/NashNeuroSpine%20patient%20app%20research.md) has the evidence.
+> **Status:** test version, with made-up data only. To put it on a tablet, follow **[docs/TABLET.md](docs/TABLET.md)**. The patient and practice features above are built, and every database access rule is tested (`npm test`). Booking, payments and issuing live in the app's own database for now; GoodX integration comes later. Not yet built: live message updates, the minimum-version gate, kiosk mode, licensed outcome scores, a direct link to an accredited e-signature (AES) provider and the GoodX link. **[docs/PLAN.md](docs/PLAN.md)** has the decisions and the phased roadmap; [the research report](reports/NashNeuroSpine%20patient%20app%20research.md) has the evidence.
 
 ## Stack
 
@@ -44,11 +44,12 @@ src/
 assets/brand/           Logo mark from the website
 plugins/                Config plugins (no backup or transfer of app data)
 app.config.ts           App config; build-profile-specific settings
-docs/                   PLAN.md (decisions, roadmap), TESTING.md (test and install), EMAIL.md (Resend)
+docs/                   PLAN.md (decisions, roadmap), TABLET.md (install), TESTING.md, SIGNING.md, EMAIL.md (Resend)
+verify/                 The public page that checks a sick note or prescription (static, for Cloudflare)
 supabase/migrations/    Database schema and row-level security (run in name order)
 supabase/config.jsonc   Sign-in and email settings, with the emails in supabase/templates/
 supabase/functions/     Paystack checkout and webhook (Edge Functions)
-tests/                  Database access tests (PGlite, no Docker), form-rule and email tests
+tests/                  Database access tests (PGlite, no Docker), document, form-rule and email tests
 research_notes/, reports/   The research behind the plan
 ```
 
@@ -71,7 +72,7 @@ npm run doctor                  # Expo's project health check
 Builds run in the Expo cloud (EAS), because Expo can't build locally on Windows. Needs an Expo account (`npx eas-cli login`) and, the first time, `npx eas-cli init` to link the project.
 
 ```bash
-npm run build:preview  # QA APK for the team (64-bit phones and emulators)
+npm run build:preview  # Test APK for the team (any phone or tablet)
 npm run build:apk      # The patient APK, installed by QR code (32- and 64-bit phones)
 npm run build:play     # App bundle (.aab) for Google Play, later
 ```
@@ -81,7 +82,7 @@ Each profile sets `APP_BUILD_PROFILE`, which [app.config.ts](app.config.ts) read
 ## Security
 
 - **Session storage:** the login session is kept in the Android Keystore / iOS Keychain, split into chunks. It is never in plain storage. On web it lives in `sessionStorage` and ends when the tab closes.
-- **App lock:** after 60 seconds in the background the app locks until the device's fingerprint, face or PIN unlocks it. A device with no screen lock is signed out instead.
+- **App lock:** after 60 seconds in the background, and each time it starts, the app locks until the device's fingerprint, face or PIN unlocks it. A device with no screen lock is signed out instead.
 - **Screenshots:** screenshots and screen recording are blocked, and the recent-apps preview is blanked.
 - **No backup or transfer:** app data never leaves the phone by cloud backup or phone-to-phone transfer ([plugins/withNoBackup.js](plugins/withNoBackup.js)).
 - **Minimal permissions:** the release manifest holds only internet, biometrics, vibrate and notifications (show reminders, and keep them after a restart). SMS, accessibility, overlay, microphone, storage and install-packages permissions are blocked; the SMS and accessibility ones would also trigger Play Protect's sideloading block in South Africa.
@@ -96,9 +97,9 @@ Each profile sets `APP_BUILD_PROFILE`, which [app.config.ts](app.config.ts) read
 
 ### Sick notes and prescriptions: the legal guardrails
 
-- Only a doctor with MFA can sign, and only as themselves, with name, qualifications and HPCSA number on file. Each signed document is frozen with a SHA-256 fingerprint and a serial number; it can be voided with a reason, never edited.
+- Only a doctor can sign, with an authenticator code typed in the last ten minutes, and only as themselves, with name, qualifications and HPCSA number on file. Every signature goes into a record nobody can change. Each signed document is frozen with a SHA-256 fingerprint and a serial number; it can be voided with a reason, never edited.
 - Sick notes carry the ten items HPCSA Rule 16 requires; the diagnosis appears only with the patient's consent.
-- **Both print for a handwritten signature by default.** South African law (ECTA s13, Regulation 33) asks for an *advanced* electronic signature, which needs an accredited provider. An admin may switch sick notes to in-app signing after taking advice. Prescriptions sign electronically only once an accredited provider is connected, and Schedule 5–8 medicines are always signed by hand.
+- **Both print for a handwritten signature by default.** South African law (ECTA s13, Regulation 33) asks for an *advanced* electronic signature, which needs an accredited provider. An admin may switch sick notes to in-app signing after taking advice. A prescription counts as electronically signed only once the doctor adds the PDF they signed with an accredited provider; Schedule 5–8 medicines are always signed by hand. See [docs/SIGNING.md](docs/SIGNING.md).
 - Prescriptions require the Regulation 33 details (patient address, ID number, date of birth, sex; quantity in words for Schedule 6).
 
 The full security plan, including audit logging, POPIA obligations and penetration testing, is in [docs/PLAN.md](docs/PLAN.md).

@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { router, useLocalSearchParams } from 'expo-router';
 
 import { Button } from '@/components/Button';
-import { TextField } from '@/components/inputs';
+import { DateField, TextField } from '@/components/inputs';
 import { Screen } from '@/components/Screen';
 import { Chips, Loaded, Notice } from '@/components/ui';
 import { latestTemplates } from '@/forms/engine';
@@ -24,16 +24,17 @@ export default function AssignForm() {
   const [busy, setBusy] = useState(false);
 
   async function send() {
+    setProblem(null);
     if (!slug) return setProblem('Choose a form.');
     const dueIso = due.trim() ? typedToIso(due) : null;
     if (due.trim() && !dueIso) return setProblem('Write the date as DD / MM / YYYY.');
     setBusy(true);
-    const { error: e } = await supabase.from('form_assignments').insert({
+    const failed = await must(supabase.from('form_assignments').insert({
       patient_id: patient, template_slug: slug, note: note.trim() || null,
       due_at: dueIso ? new Date(`${dueIso}T17:00:00+02:00`).toISOString() : null,
-    });
+    })).then(() => null, errorText);
     setBusy(false);
-    if (e) return setProblem(errorText(e));
+    if (failed) return setProblem(failed);
     router.back();
   }
 
@@ -41,7 +42,7 @@ export default function AssignForm() {
     <Screen underHeader>
       <Loaded loading={loading} error={error}>
         <Chips label="Form" options={(data ?? []).map((t) => ({ value: t.slug, label: t.title }))} value={slug} onChange={setSlug} />
-        <TextField id="due" label="Please send by (optional)" placeholder="DD / MM / YYYY" keyboardType="number-pad" value={due} onChangeText={setDue} />
+        <DateField id="due" label="Please send by (optional)" value={due} onChangeText={setDue} />
         <TextField id="note" label="Note to the patient (optional)" value={note} onChangeText={setNote} maxLength={500} multiline />
         {problem ? <Notice tone="error">{problem}</Notice> : null}
         <Button label="Ask the patient" onPress={send} busy={busy} />

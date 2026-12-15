@@ -39,6 +39,6 @@ test('nobody signed in can delete clinical rows', async () => {
      order by 1`,
   );
   // Only working rows that hold no record: draft prescription lines and diary blocks.
-  assert.deepEqual(rows.map((r) => r.table_name), ['availability_blocks', 'prescription_items']);
+  assert.deepEqual(rows.map((r) => r.table_name), ['availability_blocks']);
   await t.close();
 });

@@ -1,5 +1,6 @@
-import { useState } from 'react';
-import { router, Stack, useLocalSearchParams } from 'expo-router';
+import { useRef, useState } from 'react';
+import { Alert, Platform } from 'react-native';
+import { router, Stack, useLocalSearchParams, usePreventRemove } from 'expo-router';
 
 import { Button } from '@/components/Button';
 import { Screen } from '@/components/Screen';
@@ -8,7 +9,7 @@ import { FormView, type FormResult } from '@/forms/FormView';
 import { prefillAnswers } from '@/forms/engine';
 import type { FormTemplate } from '@/forms/types';
 import { errorText, must, useLoad } from '@/lib/data';
-import { confirmWithDevice } from '@/lib/deviceAuth';
+import { deviceProblem } from '@/lib/deviceAuth';
 import { uploadDocument } from '@/lib/files';
 import { loadMyFile } from '@/lib/patient';
 import { supabase } from '@/lib/supabase';
@@ -44,14 +45,30 @@ export default function FillForm() {
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
   const [sentRef, setSentRef] = useState<string | null>(null);
+  const [started, setStarted] = useState(false);
+  // Files that arrived before the form itself failed: trying again must not send them twice.
+  const uploaded = useRef(new Map<string, string>());
+
+  // Not on the web, where Alert shows nothing and the person could not leave.
+  usePreventRemove(started && !sentRef && Platform.OS !== 'web', ({ repeat }) => {
+    Alert.alert('Leave without sending?', 'Your answers are not saved.', [
+      { text: 'Stay', style: 'cancel' },
+      {
+        text: 'Leave',
+        style: 'destructive',
+        onPress: () => {
+          setStarted(false);
+          repeat();
+        },
+      },
+    ]);
+  });
 
   async function send({ answers, signedName, files }: FormResult) {
     if (!data) return;
     setProblem(null);
-    if (signedName && !(await confirmWithDevice('Confirm it is you to sign this form'))) {
-      setProblem('The form was not sent. Signing needs your fingerprint, face or phone PIN. Set a screen lock on this phone if it has none.');
-      return;
-    }
+    const refused = signedName ? await deviceProblem('Confirm it is you to sign this form') : null;
+    if (refused) return setProblem(refused);
     setBusy(true);
     try {
       // Files first, so the form can list what was attached.
@@ -59,9 +76,11 @@ export default function FillForm() {
       for (const [fieldId, list] of Object.entries(files)) {
         attached[fieldId] = [];
         for (const file of list) {
-          attached[fieldId].push(
-            await uploadDocument({ file, by: 'patient', userId, patientId: data.patientId, category: 'other' }),
-          );
+          const id =
+            uploaded.current.get(file.uri) ??
+            (await uploadDocument({ file, by: 'patient', userId, patientId: data.patientId, category: 'other' }));
+          uploaded.current.set(file.uri, id);
+          attached[fieldId].push(id);
         }
       }
       const { data: row, error: insertError } = await supabase
@@ -103,6 +122,7 @@ export default function FillForm() {
               initialAnswers={data.initial}
               submitLabel="Send to the practice"
               busy={busy}
+              onChange={() => setStarted(true)}
               onSubmit={send}
             />
             {problem ? <Notice tone="error">{problem}</Notice> : null}

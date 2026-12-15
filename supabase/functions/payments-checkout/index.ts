@@ -11,10 +11,18 @@ import { createClient } from 'npm:@supabase/supabase-js@2';
 
 const PAYSTACK = 'https://api.paystack.co';
 
+// For the web version. Any origin may ask: the answer depends on the bearer token, never on cookies.
+const CORS = {
+  'Access-Control-Allow-Origin': '*',
+  'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type',
+  'Access-Control-Allow-Methods': 'POST, OPTIONS',
+};
+
 const json = (status: number, body: unknown) =>
-  new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } });
+  new Response(JSON.stringify(body), { status, headers: { ...CORS, 'Content-Type': 'application/json' } });
 
 Deno.serve(async (req) => {
+  if (req.method === 'OPTIONS') return new Response(null, { status: 204, headers: CORS });
   if (req.method !== 'POST') return json(405, { error: 'Use POST' });
 
   const authorization = req.headers.get('Authorization') ?? '';
@@ -73,7 +81,7 @@ Deno.serve(async (req) => {
   }
 
   const admin = createClient(url, Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!, { auth: { persistSession: false } });
-  const { error } = await admin
+  const { data: claimed, error } = await admin
     .from('payment_requests')
     .update({
       status: 'pending',
@@ -82,8 +90,16 @@ Deno.serve(async (req) => {
       checkout_url: result.data.authorization_url,
     })
     .eq('id', request.id)
-    .in('status', ['open', 'failed', 'pending']);
+    .in('status', ['open', 'failed'])
+    .select('id');
   if (error) return json(500, { error: 'Could not start the payment' });
+  if (!claimed?.length) {
+    // Someone else got there first: another device opened the card page (use that one, so only one
+    // payment can be made), or the practice closed the request while Paystack was answering.
+    const { data: now } = await asPatient.from('payment_requests').select('status, checkout_url').eq('id', request.id).maybeSingle();
+    if (now?.status === 'pending' && now.checkout_url) return json(200, { checkout_url: now.checkout_url });
+    return json(409, { error: 'This payment request has just been closed. Nothing was charged.' });
+  }
 
   return json(200, { checkout_url: result.data.authorization_url });
 });

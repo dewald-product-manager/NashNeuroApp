@@ -37,7 +37,7 @@ test('a signed form needs a signature; the server sets the reference, time and h
     reference: string; patient_id: string; signed_at: string | null; content_sha256: string; status: string;
   }>(
     `insert into public.form_submissions (template_id, answers, signed_name, reference, status)
-     values ($1, '{"surname": "Ash"}'::jsonb, 'Alice Ash', 'FAKE-REF', 'filed')
+     values ($1, '{"surname": "Ash", "email": "a@example.com", "mobile": "0720000000", "acceptTerms": true, "sendConsent": true}'::jsonb, 'Alice Ash', 'FAKE-REF', 'filed')
      returning reference, patient_id, signed_at, content_sha256, status`, [tpl]));
   const sub = rows[0]!;
   assert.match(sub.reference, /^NNS-[0-9A-F]{10}$/);
@@ -50,7 +50,7 @@ test('a signed form needs a signature; the server sets the reference, time and h
 test('a sent form cannot be changed, even by staff', async () => {
   const tpl = await templateId('call-back');
   const { rows } = await t.as(alice, (tx) => tx.query<{ id: string }>(
-    `insert into public.form_submissions (template_id, answers) values ($1, '{"name": "Alice"}'::jsonb) returning id`, [tpl]));
+    `insert into public.form_submissions (template_id, answers) values ($1, '{"name": "Alice", "phone": "0720000000", "consent": true}'::jsonb) returning id`, [tpl]));
   const id = rows[0]!.id;
   const own = await t.as(alice, (tx) => tx.query(
     `update public.form_submissions set answers = '{"name": "Mallory"}'::jsonb where id = $1`, [id]));

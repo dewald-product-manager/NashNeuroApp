@@ -10,19 +10,22 @@ import { useAuth } from '@/providers/AuthProvider';
 
 type Today = { id: string; starts_at: string; status: string; patients: { first_names: string | null; surname: string } | null; appointment_types: { name: string } | null };
 
-const count = async (query: PromiseLike<{ count: number | null; error: unknown }>) => (await query).count ?? 0;
+// A count that failed must not look like "nothing waiting".
+const count = (query: PromiseLike<{ count: number | null; error: { message: string; code?: string } | null }>) =>
+  must(query.then((r) => ({ data: r.count ?? 0, error: r.error }))) as Promise<number>;
 
 async function loadDashboard() {
   const today = todayIso();
   const start = new Date(`${today}T00:00:00+02:00`).toISOString();
   const end = new Date(`${addDays(today, 1)}T00:00:00+02:00`).toISOString();
-  const [forms, uploads, links, requests, unread, drafts, dataRequests, todayList] = await Promise.all([
+  const [forms, uploads, links, requests, unread, noteDrafts, scriptDrafts, dataRequests, todayList] = await Promise.all([
     count(supabase.from('form_submissions').select('id', { count: 'exact', head: true }).eq('status', 'submitted')),
     count(supabase.from('documents').select('id', { count: 'exact', head: true }).eq('status', 'quarantine')),
     count(supabase.from('account_link_requests').select('id', { count: 'exact', head: true }).eq('status', 'pending')),
     count(supabase.from('appointments').select('id', { count: 'exact', head: true }).eq('status', 'requested')),
     count(supabase.from('messages').select('id', { count: 'exact', head: true }).eq('from_practice', false).is('read_by_staff_at', null)),
     count(supabase.from('sick_notes').select('id', { count: 'exact', head: true }).eq('status', 'draft')),
+    count(supabase.from('prescriptions').select('id', { count: 'exact', head: true }).eq('status', 'draft')),
     count(supabase.from('data_requests').select('id', { count: 'exact', head: true }).in('status', ['open', 'in_progress'])),
     must(
       supabase
@@ -34,7 +37,7 @@ async function loadDashboard() {
         .order('starts_at'),
     ),
   ]);
-  return { forms, uploads, links, requests, unread, drafts, dataRequests, today: todayList as unknown as Today[] };
+  return { forms, uploads, links, requests, unread, drafts: noteDrafts + scriptDrafts, dataRequests, today: todayList as unknown as Today[] };
 }
 
 export default function Dashboard() {
@@ -50,11 +53,11 @@ export default function Dashboard() {
             { label: 'Accounts to link', icon: 'link-outline', onPress: () => router.push('/link-requests'), count: data?.links },
             { label: 'Booking requests', icon: 'calendar-outline', onPress: () => router.push('/schedule'), count: data?.requests },
             { label: 'Unread messages', icon: 'chatbubbles-outline', onPress: () => router.push('/inbox'), count: data?.unread },
-            { label: 'Sick notes to sign', icon: 'medkit-outline', onPress: () => router.push('/patients'), count: data?.drafts },
+            { label: 'To sign', icon: 'medkit-outline', onPress: () => router.push('/to-sign'), count: data?.drafts },
           ]}
         />
         {data?.dataRequests ? (
-          <Row icon="document-lock-outline" title={`${data.dataRequests} privacy request(s) waiting`} subtitle="POPIA requests must be answered within 30 days." />
+          <Row icon="document-lock-outline" title={`${data.dataRequests} privacy request(s) waiting`} subtitle="POPIA requests must be answered within 30 days." onPress={() => router.push('/data-requests')} />
         ) : null}
         <Heading>Today</Heading>
         {data?.today.length === 0 ? <Empty>No confirmed appointments today.</Empty> : null}
@@ -67,9 +70,9 @@ export default function Dashboard() {
             onPress={() => router.push('/schedule')}
           />
         ))}
-        <Row icon="settings-outline" title="Practice settings" subtitle={isAdmin ? 'Hours, doctors, signing, security' : 'Consulting hours and closed days'} onPress={() => router.push('/settings')} />
-        <Button label="Sign out" variant="secondary" onPress={signOut} />
       </Loaded>
+      <Row icon="settings-outline" title="Practice settings" subtitle={isAdmin ? 'Hours, doctors, signing, security' : 'Consulting hours and closed days'} onPress={() => router.push('/settings')} />
+      <Button label="Sign out" variant="secondary" onPress={signOut} />
     </Screen>
   );
 }

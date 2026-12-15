@@ -1,4 +1,7 @@
-import { useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { AppState } from 'react-native';
+import { useIsFocused } from 'expo-router';
+import { FunctionsFetchError, FunctionsHttpError } from '@supabase/supabase-js';
 import * as WebBrowser from 'expo-web-browser';
 
 import { Button } from '@/components/Button';
@@ -21,10 +24,41 @@ const loadPayments = async () =>
       .order('created_at', { ascending: false }),
   )) as PaymentRequest[];
 
+/** The payment provider's page for one request. The server's own words are kept when it refuses. */
+async function startPayment(id: string): Promise<string> {
+  const { data, error } = await supabase.functions.invoke('payments-checkout', { body: { payment_request_id: id } });
+  if (error instanceof FunctionsFetchError) throw error.context;
+  const refusal = error instanceof FunctionsHttpError ? await error.context.json().catch(() => null) : null;
+  if (error || !data?.checkout_url) throw new Error(refusal?.error ?? 'The payment could not be started. Please try again later.');
+  return data.checkout_url;
+}
+
 export default function Payments() {
   const { data, loading, error, reload } = useLoad(loadPayments);
   const [busyId, setBusyId] = useState<string | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
+  const focused = useIsFocused();
+  const timers = useRef<ReturnType<typeof setTimeout>[]>([]);
+
+  // The provider tells the server about a payment a little after the person is done, so look again twice.
+  const refresh = useCallback(() => {
+    timers.current.forEach(clearTimeout);
+    reload();
+    timers.current = [5_000, 15_000].map((ms) => setTimeout(reload, ms));
+  }, [reload]);
+
+  // Android says the browser is "done" as soon as it opens: coming back to the app is the real sign.
+  useEffect(() => {
+    if (!focused) return;
+    const sub = AppState.addEventListener('change', (state) => {
+      if (state === 'active') refresh();
+    });
+    return () => {
+      sub.remove();
+      timers.current.forEach(clearTimeout);
+    };
+  }, [focused, refresh]);
+
   const open = data?.filter((p) => ['open', 'pending', 'failed'].includes(p.status)) ?? [];
   const done = data?.filter((p) => !open.includes(p)) ?? [];
 
@@ -33,16 +67,12 @@ export default function Payments() {
     setProblem(null);
     try {
       // The server starts the payment; card details are typed on the payment provider's own page.
-      const { data: result, error: startError } = await supabase.functions.invoke('payments-checkout', {
-        body: { payment_request_id: p.id },
-      });
-      if (startError || !result?.checkout_url) throw new Error(result?.error ?? 'The payment could not be started. Please try again later.');
-      await WebBrowser.openBrowserAsync(result.checkout_url);
+      await WebBrowser.openBrowserAsync(await startPayment(p.id));
     } catch (e) {
       setProblem(errorText(e));
     } finally {
       setBusyId(null);
-      reload();
+      refresh();
     }
   }
 

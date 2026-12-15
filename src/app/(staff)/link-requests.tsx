@@ -1,10 +1,10 @@
 import { useState } from 'react';
 import { View } from 'react-native';
 
-import { Button } from '@/components/Button';
-import { TextField } from '@/components/inputs';
+import { ConfirmButton } from '@/components/ConfirmButton';
+import { Checkbox, TextField } from '@/components/inputs';
 import { Screen } from '@/components/Screen';
-import { Body, Card, Empty, Heading, Loaded, Notice, Row } from '@/components/ui';
+import { Body, Card, Empty, Heading, Label, Loaded, Notice, Row } from '@/components/ui';
 import { errorText, must, useLoad } from '@/lib/data';
 import { formatDateOnly, formatDateTime } from '@/lib/format';
 import { fullName, type PatientFile } from '@/lib/patient';
@@ -31,6 +31,42 @@ async function load() {
   return { requests, matches };
 }
 
+const born = (isoDate: string | null) => (isoDate ? formatDateOnly(isoDate) : 'Not given');
+
+/** Links only after the request and the file were compared side by side, and the ID document too unless both numbers match. */
+function LinkButton({ request, file, onLink }: { request: Request; file: PatientFile; onLink: () => Promise<void> }) {
+  const [checked, setChecked] = useState(false);
+  const sameId = Boolean(request.id_number && file.id_number === request.id_number);
+  const sameDob = Boolean(request.date_of_birth && file.date_of_birth === request.date_of_birth);
+  const asker = `${request.first_names} ${request.surname}`;
+  const compare: [string, string, string][] = [
+    ['Name', asker, fullName(file)],
+    [`ID number (${sameId ? 'same' : 'not the same'})`, request.id_number ?? 'Not given', file.id_number ?? 'Not given'],
+    [`Birth date (${sameDob ? 'same' : 'not the same'})`, born(request.date_of_birth), born(file.date_of_birth)],
+  ];
+  return (
+    <ConfirmButton
+      label={`Link to ${fullName(file)}`}
+      variant={sameId && sameDob ? 'primary' : 'secondary'}
+      question={`Link the account of ${asker} to the file of ${fullName(file)}? They will see everything in this file that the practice has released.`}
+      confirmLabel="Yes, link them"
+      confirmDisabled={!(sameId && sameDob) && !checked}
+      onConfirm={onLink}
+    >
+      {compare.map(([what, asked, onFile]) => (
+        <View key={what} style={{ gap: spacing.xs }}>
+          <Label>{what}</Label>
+          <View style={{ flexDirection: 'row', gap: spacing.md }}>
+            <View style={{ flex: 1 }}><Body muted>Request</Body><Body>{asked}</Body></View>
+            <View style={{ flex: 1 }}><Body muted>File</Body><Body>{onFile}</Body></View>
+          </View>
+        </View>
+      ))}
+      {sameId && sameDob ? null : <Checkbox label="I checked this person's ID document" checked={checked} onChange={setChecked} />}
+    </ConfirmButton>
+  );
+}
+
 /**
  * New accounts see nothing clinical until reception matches them to the right
  * patient file. Check the ID number and date of birth against the file (and, if
@@ -40,26 +76,27 @@ export default function LinkRequests() {
   const { session } = useAuth();
   const { data, loading, error, reload } = useLoad(load);
   const [notes, setNotes] = useState<Record<string, string>>({});
-  const [problem, setProblem] = useState<string | null>(null);
+  const [problem, setProblem] = useState<{ id: string; text: string } | null>(null);
 
   async function link(requestId: string, patientId: string | null) {
     setProblem(null);
     const { error: e } = await supabase.rpc('link_account', { p_request: requestId, p_patient: patientId });
-    if (e) setProblem(errorText(e));
+    if (e) setProblem({ id: requestId, text: errorText(e) });
     reload();
   }
 
   async function reject(requestId: string) {
-    const { error: e } = await supabase.from('account_link_requests').update({
+    setProblem(null);
+    const { data: rows, error: e } = await supabase.from('account_link_requests').update({
       status: 'rejected', note: notes[requestId]?.trim() || null, handled_by: session?.user.id, handled_at: new Date().toISOString(),
-    }).eq('id', requestId);
-    if (e) setProblem(errorText(e));
+    }).eq('id', requestId).eq('status', 'pending').select('id');
+    if (e) setProblem({ id: requestId, text: errorText(e) });
+    else if (!rows.length) setProblem({ id: requestId, text: 'This has changed. A colleague may have handled it already.' });
     reload();
   }
 
   return (
     <Screen underHeader onRefresh={reload}>
-      {problem ? <Notice tone="error">{problem}</Notice> : null}
       <Loaded loading={loading} error={error}>
         {data?.requests.length === 0 ? <Empty>No accounts waiting.</Empty> : null}
         {data?.requests.map((r) => (
@@ -79,15 +116,23 @@ export default function LinkRequests() {
                     badge={sameId && sameDob ? { text: 'ID and birth date match', tone: 'good' } : sameId ? { text: 'ID matches', tone: 'attention' } : { text: 'Name only', tone: 'bad' }}
                   />
                   {p.user_id ? <Body muted>Already linked to another account.</Body> : (
-                    <Button label={`Link to ${fullName(p)}`} variant={sameId && sameDob ? 'primary' : 'secondary'} onPress={() => link(r.id, p.id)} />
+                    <LinkButton request={r} file={p} onLink={() => link(r.id, p.id)} />
                   )}
                 </View>
               );
             })}
-            <Button label="New patient: create a file and link" variant="secondary" onPress={() => link(r.id, null)} />
-            <TextField id={`n-${r.id}`} label="Reason, if rejecting (the person sees it)" value={notes[r.id] ?? ''}
-              onChangeText={(v) => setNotes((prev) => ({ ...prev, [r.id]: v }))} maxLength={200} />
-            <Button label="Reject" variant="danger" onPress={() => reject(r.id)} />
+            {problem?.id === r.id ? <Notice tone="error">{problem.text}</Notice> : null}
+            <ConfirmButton
+              label="New patient: create a file and link"
+              question={`Create a new patient file for ${r.first_names} ${r.surname} and link this account to it?${
+                r.id_number && data.matches[r.id]?.some((p) => p.id_number === r.id_number) ? ' Take care: there is already a file with this ID number, shown above.' : ''}`}
+              confirmLabel="Yes, create the file"
+              onConfirm={() => link(r.id, null)}
+            />
+            <ConfirmButton label="Reject" variant="danger" question={`Reject the request from ${r.first_names} ${r.surname}?`} confirmLabel="Yes, reject it" onConfirm={() => reject(r.id)}>
+              <TextField id={`n-${r.id}`} label="Reason (the person sees it)" value={notes[r.id] ?? ''}
+                onChangeText={(v) => setNotes((prev) => ({ ...prev, [r.id]: v }))} maxLength={200} />
+            </ConfirmButton>
           </Card>
         ))}
       </Loaded>

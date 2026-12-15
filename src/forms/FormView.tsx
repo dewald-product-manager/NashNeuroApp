@@ -2,9 +2,10 @@ import { useState } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 
 import { Button } from '@/components/Button';
-import { Checkbox, FieldError, Scale, TextField } from '@/components/inputs';
+import { Checkbox, DateField, FieldError, Scale, TextField } from '@/components/inputs';
 import { Body, Card, Chips, Heading, Notice } from '@/components/ui';
 import { pickFiles, type PickedFile } from '@/lib/files';
+import { useTablet } from '@/lib/useTablet';
 import { colors, spacing } from '@/theme';
 import { checkField } from './field-rules';
 import { finalAnswers, isVisible, needsSignature, problemWith, validate } from './engine';
@@ -17,8 +18,13 @@ type Props = {
   initialAnswers?: Answers;
   submitLabel?: string;
   busy?: boolean;
+  /** Called on every change the person makes, so the screen knows there is something to lose. */
+  onChange?: () => void;
   onSubmit: (result: FormResult) => void;
 };
+
+/** Short answers sit two to a row on a tablet. */
+const SHORT: Field['type'][] = ['text', 'email', 'tel', 'date'];
 
 const KEYBOARD = { numeric: 'number-pad', phone: 'phone-pad' } as const;
 
@@ -26,7 +32,7 @@ const KEYBOARD = { numeric: 'number-pad', phone: 'phone-pad' } as const;
  * Shows a form from its JSON schema and checks every answer with the
  * website's own rules: on leaving a field, and all together on sending.
  */
-export function FormView({ schema, initialAnswers = {}, submitLabel = 'Send', busy = false, onSubmit }: Props) {
+export function FormView({ schema, initialAnswers = {}, submitLabel = 'Send', busy = false, onChange, onSubmit }: Props) {
   const [answers, setAnswers] = useState<Answers>(initialAnswers);
   const [files, setFiles] = useState<Record<string, PickedFile[]>>({});
   const [errors, setErrors] = useState<Record<string, string>>({});
@@ -34,8 +40,10 @@ export function FormView({ schema, initialAnswers = {}, submitLabel = 'Send', bu
   const [fileProblem, setFileProblem] = useState<string | null>(null);
   const [tried, setTried] = useState(false);
   const signing = needsSignature(schema);
+  const tablet = useTablet();
 
   const set = (id: string, value: Answers[string]) => {
+    onChange?.();
     setAnswers((prev) => ({ ...prev, [id]: value }));
     // Once a problem is shown, it goes away as soon as it is put right.
     if (errors[id]) setErrors(({ [id]: _gone, ...rest }) => rest);
@@ -75,6 +83,7 @@ export function FormView({ schema, initialAnswers = {}, submitLabel = 'Send', bu
     const { files: picked, problem } = await pickFiles(true);
     if (problem) setFileProblem(problem);
     if (picked.length) {
+      onChange?.();
       setFiles((prev) => ({ ...prev, [fieldId]: [...(prev[fieldId] ?? []), ...picked].slice(0, 8) }));
     }
   }
@@ -87,7 +96,6 @@ export function FormView({ schema, initialAnswers = {}, submitLabel = 'Send', bu
       case 'text':
       case 'email':
       case 'tel':
-      case 'date':
       case 'textarea':
         return (
           <TextField
@@ -106,10 +114,28 @@ export function FormView({ schema, initialAnswers = {}, submitLabel = 'Send', bu
             keyboardType={
               field.type === 'email' ? 'email-address'
                 : field.type === 'tel' ? 'phone-pad'
-                  : field.type === 'date' ? 'number-pad'
-                    : field.keyboard ? KEYBOARD[field.keyboard] : 'default'
+                  // A passport number has letters, which the number keyboard cannot type.
+                  : field.keyboard && field.rule !== 'idOrPassport' ? KEYBOARD[field.keyboard] : 'default'
             }
-            autoCapitalize={field.type === 'email' ? 'none' : field.rule === 'name' ? 'words' : 'sentences'}
+            autoCapitalize={
+              field.type === 'email' ? 'none'
+                : field.rule === 'name' ? 'words'
+                  : field.rule === 'idOrPassport' ? 'characters' : 'sentences'
+            }
+          />
+        );
+      case 'date':
+        return (
+          <DateField
+            key={field.id}
+            id={field.id}
+            label={field.label}
+            help={field.help}
+            required={field.required}
+            value={typeof value === 'string' ? value : ''}
+            onChangeText={(v) => set(field.id, v)}
+            onBlur={() => check(field)}
+            error={error}
           />
         );
       case 'radio':
@@ -205,6 +231,7 @@ export function FormView({ schema, initialAnswers = {}, submitLabel = 'Send', bu
               label="Type your full name"
               value={signedName}
               onChangeText={(v) => {
+                onChange?.();
                 setSignedName(v);
                 if (errors.__signature) setErrors(({ __signature: _gone, ...rest }) => rest);
               }}
@@ -230,7 +257,14 @@ export function FormView({ schema, initialAnswers = {}, submitLabel = 'Send', bu
           <Card key={section.id}>
             <Heading>{section.title}</Heading>
             {section.description ? <Body muted>{section.description}</Body> : null}
-            <View style={styles.fields}>{section.fields.map(renderField)}</View>
+            <View style={[styles.fields, tablet && styles.columns]}>
+              {fields.map((f) => (
+                // The same wrapper at every width, so turning the tablet never loses the keyboard or the cursor.
+                <View key={f.id} style={tablet ? (SHORT.includes(f.type) ? styles.half : styles.whole) : undefined}>
+                  {renderField(f)}
+                </View>
+              ))}
+            </View>
           </Card>
         );
       })}
@@ -249,6 +283,9 @@ export function FormView({ schema, initialAnswers = {}, submitLabel = 'Send', bu
 const styles = StyleSheet.create({
   form: { gap: spacing.md },
   fields: { gap: spacing.md, marginTop: spacing.xs },
+  columns: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'flex-start' },
+  half: { flexBasis: 240, flexGrow: 1 },
+  whole: { width: '100%' },
   field: { gap: spacing.xs },
   label: { fontSize: 16, fontWeight: '600', color: colors.text },
   required: { fontWeight: '400', color: colors.slate, fontSize: 14 },

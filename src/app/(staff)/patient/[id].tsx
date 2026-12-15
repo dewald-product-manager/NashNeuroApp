@@ -1,19 +1,22 @@
 import { useEffect, useState } from 'react';
+import { View } from 'react-native';
 import { router, Stack, useLocalSearchParams } from 'expo-router';
 
 import { Button } from '@/components/Button';
+import { ConfirmButton } from '@/components/ConfirmButton';
 import { Screen } from '@/components/Screen';
 import { PatientEditor } from '@/components/staff/PatientEditor';
 import { ActionGrid, Body, Card, Empty, Heading, Loaded, Notice, Row } from '@/components/ui';
 import { errorText, must, useLoad } from '@/lib/data';
-import { CATEGORY_LABELS, openStoredFile, type DocumentCategory } from '@/lib/files';
-import { formatDate, formatDateOnly, formatDateTime, formatRand } from '@/lib/format';
+import { CATEGORY_LABELS, type DocumentCategory } from '@/lib/files';
+import { formatDate, formatDateOnly, formatDateTime, formatRand, todayIso } from '@/lib/format';
 import { fullName, type PatientFile } from '@/lib/patient';
 import { supabase } from '@/lib/supabase';
 import { useAuth } from '@/providers/AuthProvider';
+import { spacing } from '@/theme';
 
 type Submission = { id: string; reference: string; created_at: string; status: string; score: number | null; form_templates: { title: string; slug: string } | null };
-type Doc = { id: string; title: string; category: DocumentCategory; direction: string; status: string; clinician_hold: boolean; storage_path: string; mime_type: string; created_at: string };
+type Doc = { id: string; title: string; category: DocumentCategory; direction: string; status: string; clinician_hold: boolean; created_at: string; voided_at: string | null };
 type Note = { id: string; serial: string; status: string; from_date: string; to_date: string; created_at: string };
 type Script = { id: string; serial: string; status: string; created_at: string };
 type Appointment = { id: string; starts_at: string; status: string; appointment_types: { name: string } | null };
@@ -23,7 +26,7 @@ async function loadPatient(id: string) {
   const [file, submissions, docs, notes, scripts, appointments, payments] = await Promise.all([
     must(supabase.from('patients').select('*').eq('id', id).single()),
     must(supabase.from('form_submissions').select('id, reference, created_at, status, score, form_templates(title, slug)').eq('patient_id', id).order('created_at', { ascending: false })),
-    must(supabase.from('documents').select('id, title, category, direction, status, clinician_hold, storage_path, mime_type, created_at').eq('patient_id', id).is('voided_at', null).order('created_at', { ascending: false })),
+    must(supabase.from('documents').select('id, title, category, direction, status, clinician_hold, created_at, voided_at').eq('patient_id', id).order('created_at', { ascending: false })),
     must(supabase.from('sick_notes').select('id, serial, status, from_date, to_date, created_at').eq('patient_id', id).order('created_at', { ascending: false })),
     must(supabase.from('prescriptions').select('id, serial, status, created_at').eq('patient_id', id).order('created_at', { ascending: false })),
     must(supabase.from('appointments').select('id, starts_at, status, appointment_types(name)').eq('patient_id', id).order('starts_at', { ascending: false }).limit(10)),
@@ -42,56 +45,103 @@ async function loadPatient(id: string) {
 
 const ISSUED = { draft: { text: 'Draft', tone: 'attention' }, signed: { text: 'Issued', tone: 'good' }, print_to_sign: { text: 'Print and sign', tone: 'attention' }, void: { text: 'Cancelled', tone: 'bad' } } as const;
 
+const BOOKING = {
+  requested: { text: 'Asked for', tone: 'attention' }, confirmed: { text: 'Booked', tone: 'good' }, completed: { text: 'Seen', tone: 'good' },
+  no_show: { text: 'Did not come', tone: 'bad' }, declined: { text: 'Declined', tone: 'neutral' }, cancelled: { text: 'Cancelled', tone: 'neutral' },
+} as const;
+
+const PAYMENT = {
+  open: { text: 'Not paid', tone: 'attention' }, pending: { text: 'Card page opened', tone: 'attention' }, paid: { text: 'Paid', tone: 'good' },
+  failed: { text: 'Card payment failed', tone: 'bad' }, cancelled: { text: 'Cancelled', tone: 'neutral' },
+} as const;
+const UNPAID = ['open', 'pending', 'failed'];
+const CHECK_PAYSTACK = 'The patient opened the card page. Check Paystack first: they may have paid.';
+
+const DRAFTS = {
+  sick_notes: { what: 'sick note', pathname: '/issue-sick-note/[id]' },
+  prescriptions: { what: 'prescription', pathname: '/issue-prescription/[id]' },
+} as const;
+type DraftTable = keyof typeof DRAFTS;
+
 export default function PatientDetail() {
   const { id } = useLocalSearchParams<{ id: string }>();
-  const { isDoctor } = useAuth();
+  const { isDoctor, session } = useAuth();
   const { data, loading, error, reload } = useLoad(() => loadPatient(id), id);
   const [editing, setEditing] = useState(false);
-  const [problem, setProblem] = useState<string | null>(null);
+  // Shown next to what was pressed: 'account', 'actions', or the id of a payment.
+  const [problem, setProblem] = useState<{ at: string; text: string } | null>(null);
+  const [unlinked, setUnlinked] = useState<string | null>(null);
+  const [waiting, setWaiting] = useState<{ table: DraftTable; id: string } | null>(null);
+  const [creating, setCreating] = useState(false);
 
   // Opening a patient's file is recorded in their access log (POPIA s23; they can see it in the app).
   useEffect(() => {
     void supabase.rpc('log_patient_view', { p_patient: id, p_what: 'patient file' });
   }, [id]);
 
-  async function open(doc: Doc) {
+  const openDraft = (table: DraftTable, draft: string) => {
+    setWaiting(null);
+    router.push({ pathname: DRAFTS[table].pathname, params: { id: draft } });
+  };
+
+  /** Goes on with a draft that is already there, unless the person really wants a second one. */
+  function startDraft(table: DraftTable) {
     setProblem(null);
-    try {
-      await supabase.rpc('log_patient_view', { p_patient: id, p_what: 'document' });
-      await openStoredFile(doc.storage_path, doc.mime_type, doc.title);
-    } catch (e) {
-      setProblem(errorText(e));
-    }
+    const draft = (table === 'sick_notes' ? data?.notes : data?.scripts)?.find((d) => d.status === 'draft');
+    if (draft) setWaiting({ table, id: draft.id });
+    else void newDraft(table);
   }
 
-  async function startThread() {
-    const { data: thread, error: e } = await supabase
-      .from('message_threads')
-      .insert({ patient_id: id, subject: 'Message from the practice', category: 'admin' })
-      .select('id')
-      .single();
-    if (e || !thread) return setProblem(errorText(e));
-    router.push({ pathname: '/staff-thread/[id]', params: { id: (thread as { id: string }).id } });
+  async function newDraft(table: DraftTable) {
+    if (creating) return;
+    setCreating(true);
+    const draft = await createDraft(table);
+    setCreating(false);
+    if (draft) openDraft(table, draft);
   }
 
-  async function newDraft(table: 'sick_notes' | 'prescriptions') {
-    const { data: me } = await supabase.from('practitioners').select('id').eq('active', true).order('created_at').limit(1);
-    const practitioner = (me as { id: string }[] | null)?.[0]?.id;
-    if (!practitioner) return setProblem('Add the doctor under Practice settings first.');
+  async function createDraft(table: DraftTable) {
+    setProblem(null);
+    const { data: doctors, error: doctorsError } = await supabase.from('practitioners').select('id, profile_id').eq('active', true).order('created_at');
+    if (doctorsError) return setProblem({ at: 'actions', text: errorText(doctorsError) });
+    const practitioner = (doctors.find((d) => d.profile_id === session?.user.id) ?? doctors[0])?.id;
+    if (!practitioner) return setProblem({ at: 'actions', text: 'Add the doctor under Practice settings first.' });
     const row: Record<string, unknown> = table === 'sick_notes'
-      ? { patient_id: id, practitioner_id: practitioner, examined_at: new Date().toISOString(), basis: 'examination', fitness: 'unfit', from_date: new Date().toISOString().slice(0, 10), to_date: new Date().toISOString().slice(0, 10) }
+      ? { patient_id: id, practitioner_id: practitioner, examined_at: new Date().toISOString(), basis: 'examination', fitness: 'unfit', from_date: todayIso(), to_date: todayIso() }
       : { patient_id: id, practitioner_id: practitioner };
     const { data: created, error: e } = await supabase.from(table).insert(row).select('id').single();
-    if (e || !created) return setProblem(errorText(e));
-    const pathname = table === 'sick_notes' ? '/issue-sick-note/[id]' : '/issue-prescription/[id]';
-    router.push({ pathname, params: { id: (created as { id: string }).id } });
+    if (e) return setProblem({ at: 'actions', text: errorText(e) });
+    return (created as { id: string }).id;
   }
+
+  async function unlink(name: string) {
+    setProblem(null);
+    const { data: rows, error: e } = await supabase.rpc('unlink_account', { p_patient: id });
+    if (e) return setProblem({ at: 'account', text: errorText(e) });
+    const sent = (rows as { forms: number; uploads: number }[])[0];
+    setUnlinked(
+      sent && sent.forms + sent.uploads > 0
+        ? `Unlinked. This file holds ${sent.forms} form(s) and ${sent.uploads} upload(s) that came from that account. Check that each one really belongs to ${name}.`
+        : 'Unlinked. No forms or uploads had come from that account.',
+    );
+    reload();
+  }
+
+  async function settle(payment: Payment, change: { status: 'paid'; provider: 'desk' } | { status: 'cancelled' }) {
+    setProblem(null);
+    // Only from the status on this screen: the card payment may have come in meanwhile.
+    const { data: rows, error: e } = await supabase.from('payment_requests').update(change).eq('id', payment.id).eq('status', payment.status).select('id');
+    if (e) setProblem({ at: payment.id, text: errorText(e) });
+    else if (!rows.length) setProblem({ at: payment.id, text: 'This has changed. Look at the payment again: the patient may have paid or opened the card page.' });
+    reload();
+  }
+
+  const problemAt = (at: string) => (problem?.at === at ? <Notice tone="error">{problem.text}</Notice> : null);
 
   const f = data?.file;
   return (
     <Screen underHeader onRefresh={reload}>
       <Stack.Screen options={{ title: f ? fullName(f) : 'Patient' }} />
-      {problem ? <Notice tone="error">{problem}</Notice> : null}
       <Loaded loading={loading} error={error}>
         {f && editing ? (
           <PatientEditor file={f} onSaved={() => { setEditing(false); reload(); }} />
@@ -107,18 +157,38 @@ export default function PatientDetail() {
               {f.goodx_reference ? <Body muted>GoodX {f.goodx_reference}</Body> : null}
               <Body muted>{f.user_id ? 'Uses the app' : 'Not using the app yet'}</Body>
               <Button label="Edit details" variant="secondary" onPress={() => setEditing(true)} />
+              {f.user_id ? (
+                <ConfirmButton
+                  label="Unlink this account"
+                  question={`Unlink the app account from the file of ${fullName(f)}? Whoever uses that account will no longer see this file. Do this when the wrong person was linked.`}
+                  confirmLabel="Yes, unlink it"
+                  onConfirm={() => unlink(fullName(f))}
+                />
+              ) : null}
+              {problemAt('account')}
+              {unlinked ? <Notice tone="warning">{unlinked}</Notice> : null}
             </Card>
 
             <ActionGrid
               actions={[
-                { label: 'Message', icon: 'chatbubble-outline', onPress: startThread },
+                { label: 'Message', icon: 'chatbubble-outline', onPress: () => router.push({ pathname: '/message-patient', params: { patient: id } }) },
+                { label: 'Book an appointment', icon: 'calendar-outline', onPress: () => router.push({ pathname: '/book-patient', params: { patient: id } }) },
                 { label: 'Ask for a form', icon: 'create-outline', onPress: () => router.push({ pathname: '/assign-form', params: { patient: id } }) },
                 { label: 'Send a document', icon: 'cloud-upload-outline', onPress: () => router.push({ pathname: '/send-document', params: { patient: id } }) },
                 { label: 'Request a payment', icon: 'card-outline', onPress: () => router.push({ pathname: '/request-payment', params: { patient: id } }) },
-                { label: 'Sick note', icon: 'medkit-outline', onPress: () => newDraft('sick_notes') },
-                { label: 'Prescription', icon: 'document-attach-outline', onPress: () => newDraft('prescriptions') },
+                { label: 'Sick note', icon: 'medkit-outline', onPress: () => startDraft('sick_notes') },
+                { label: 'Prescription', icon: 'document-attach-outline', onPress: () => startDraft('prescriptions') },
               ]}
             />
+            {problemAt('actions')}
+            {waiting ? (
+              <Card tone="highlight">
+                <Body>{`There is already a draft ${DRAFTS[waiting.table].what} for ${fullName(f)}.`}</Body>
+                <Button label="Open the draft" onPress={() => openDraft(waiting.table, waiting.id)} />
+                <Button label="Start another one" variant="secondary" onPress={() => newDraft(waiting.table)} busy={creating} />
+                <Button label="Not now" variant="secondary" onPress={() => setWaiting(null)} />
+              </Card>
+            ) : null}
             {!isDoctor ? <Body muted>Reception can prepare sick notes and prescriptions; only the doctor can issue them.</Body> : null}
 
             <Heading>Forms</Heading>
@@ -141,8 +211,8 @@ export default function PatientDetail() {
                 icon={d.direction === 'from_patient' ? 'arrow-down-circle-outline' : 'arrow-up-circle-outline'}
                 title={d.title}
                 subtitle={`${CATEGORY_LABELS[d.category]} · ${d.direction === 'from_patient' ? 'from the patient' : 'to the patient'} · ${formatDate(d.created_at)}`}
-                badge={d.status === 'quarantine' ? { text: 'To check', tone: 'attention' } : d.clinician_hold ? { text: 'Held', tone: 'attention' } : d.status === 'rejected' ? { text: 'Rejected', tone: 'bad' } : undefined}
-                onPress={() => open(d)}
+                badge={d.voided_at ? { text: 'Withdrawn', tone: 'bad' } : d.status === 'quarantine' ? { text: 'To check', tone: 'attention' } : d.clinician_hold ? { text: 'Held', tone: 'attention' } : d.status === 'rejected' ? { text: 'Rejected', tone: 'bad' } : undefined}
+                onPress={() => router.push({ pathname: '/document/[id]', params: { id: d.id } })}
               />
             ))}
 
@@ -165,14 +235,28 @@ export default function PatientDetail() {
             <Heading>Appointments</Heading>
             {data.appointments.length === 0 ? <Empty>None.</Empty> : null}
             {data.appointments.map((a) => (
-              <Row key={a.id} title={formatDateTime(a.starts_at)} subtitle={a.appointment_types?.name} badge={{ text: a.status }} />
+              <Row key={a.id} title={formatDateTime(a.starts_at)} subtitle={a.appointment_types?.name} badge={BOOKING[a.status as keyof typeof BOOKING]} />
             ))}
 
             <Heading>Payments</Heading>
             {data.payments.length === 0 ? <Empty>None.</Empty> : null}
             {data.payments.map((p) => (
-              <Row key={p.id} title={formatRand(p.amount_cents)} subtitle={`${p.description} · ${formatDate(p.created_at)}`}
-                badge={p.status === 'paid' ? { text: 'Paid', tone: 'good' } : { text: p.status }} />
+              <View key={p.id} style={{ gap: spacing.sm }}>
+                <Row title={formatRand(p.amount_cents)} subtitle={`${p.description} · ${formatDate(p.created_at)}`} badge={PAYMENT[p.status as keyof typeof PAYMENT]} />
+                {problemAt(p.id)}
+                {UNPAID.includes(p.status) ? (
+                  <>
+                    <ConfirmButton label="Paid at the desk" question={`Did ${fullName(f)} pay ${formatRand(p.amount_cents)} at the desk? This cannot be undone.`} confirmLabel="Yes, it is paid"
+                      onConfirm={() => settle(p, { status: 'paid', provider: 'desk' })}>
+                      {p.status === 'pending' ? <Notice tone="warning">{CHECK_PAYSTACK}</Notice> : null}
+                    </ConfirmButton>
+                    <ConfirmButton label="Cancel this request" question={`Cancel the request to ${fullName(f)} for ${formatRand(p.amount_cents)}? This cannot be undone.`} confirmLabel="Yes, cancel it"
+                      onConfirm={() => settle(p, { status: 'cancelled' })}>
+                      {p.status === 'pending' ? <Notice tone="warning">{CHECK_PAYSTACK}</Notice> : null}
+                    </ConfirmButton>
+                  </>
+                ) : null}
+              </View>
             ))}
           </>
         ) : null}

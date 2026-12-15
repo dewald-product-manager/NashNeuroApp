@@ -1,7 +1,9 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useIsFocused } from 'expo-router';
 
-import { accountErrorText } from './accountRules';
+import { errorText } from './errorText';
+
+export { errorText };
 
 type Result = { data: unknown; error: { message: string; code?: string } | null };
 
@@ -13,26 +15,6 @@ export async function must(query: PromiseLike<Result>): Promise<unknown> {
   const { data, error } = await query;
   if (error) throw Object.assign(new Error(error.message), { code: error.code });
   return data;
-}
-
-/**
- * Words a person can act on. The database's own messages (written for patients)
- * pass through; access refusals and network failures get a plain sentence instead.
- */
-export function errorText(error: unknown): string {
-  const account = accountErrorText((error as { code?: string } | null)?.code);
-  if (account) return account;
-  const message = error instanceof Error ? error.message : String(error ?? '');
-  if (/row-level security|permission denied|JWT|not allowed/i.test(message)) {
-    return 'You are not allowed to do that. If you think you should be, contact the practice.';
-  }
-  if (/network|fetch|timed? ?out|failed to connect/i.test(message)) {
-    return 'Could not reach the practice. Check your internet connection and try again.';
-  }
-  if (/violates|constraint|syntax|invalid input|null value/i.test(message)) {
-    return 'Something in this form is not right. Check the answers and try again.';
-  }
-  return message || 'Something went wrong. Please try again.';
 }
 
 /**

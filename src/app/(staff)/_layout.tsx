@@ -26,6 +26,12 @@ export default function StaffLayout() {
       <Stack.Screen name="send-document" options={{ title: 'Send a document' }} />
       <Stack.Screen name="link-requests" options={{ title: 'Accounts to link' }} />
       <Stack.Screen name="uploads" options={{ title: 'Uploads to check' }} />
+      <Stack.Screen name="new-patient" options={{ title: 'New patient' }} />
+      <Stack.Screen name="book-patient" options={{ title: 'Book an appointment' }} />
+      <Stack.Screen name="message-patient" options={{ title: 'New message' }} />
+      <Stack.Screen name="document/[id]" options={{ title: 'Document' }} />
+      <Stack.Screen name="to-sign" options={{ title: 'To sign' }} />
+      <Stack.Screen name="data-requests" options={{ title: 'Privacy requests' }} />
       <Stack.Screen name="settings" options={{ title: 'Practice settings' }} />
     </Stack>
   );

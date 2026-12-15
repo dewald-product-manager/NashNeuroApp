@@ -19,9 +19,8 @@ create role authenticated nologin noinherit;
 create role service_role nologin noinherit bypassrls;
 
 grant usage on schema public to anon, authenticated, service_role;
-alter default privileges in schema public grant all on tables to anon, authenticated, service_role;
+-- No default table grants: Supabase stopped giving them (30 May 2026 for new projects).
 alter default privileges in schema public grant all on functions to anon, authenticated, service_role;
-alter default privileges in schema public grant all on sequences to anon, authenticated, service_role;
 
 create schema auth;
 grant usage on schema auth to anon, authenticated, service_role;
@@ -83,6 +82,8 @@ export interface Person {
 export interface Session {
   /** aal2 means the person passed MFA in this session. */
   aal?: 'aal1' | 'aal2';
+  /** How long ago they typed an authenticator code (aal2 only; default just now). */
+  codeMinutesAgo?: number;
 }
 
 export class TestDb {
@@ -130,7 +131,12 @@ export class TestDb {
         await tx.query(`select set_config('request.jwt.claims', $1, true)`, [JSON.stringify({ role: 'anon' })]);
         await tx.exec('set local role anon');
       } else {
-        const claims = { sub: who.id, role: 'authenticated', aal: session.aal ?? 'aal1', email: who.email };
+        const now = Math.floor(Date.now() / 1000);
+        const amr = [{ method: 'password', timestamp: now - 6 * 3600 }];
+        if (session.aal === 'aal2') amr.push({ method: 'totp', timestamp: now - (session.codeMinutesAgo ?? 0) * 60 });
+        const claims = { sub: who.id, role: 'authenticated', aal: session.aal ?? 'aal1', email: who.email, amr, session_id: 'test-session' };
+        await tx.query(`select set_config('request.headers', $1, true)`, [
+          JSON.stringify({ 'x-forwarded-for': '203.0.113.7, 10.0.0.1', 'user-agent': 'test-app' })]);
         await tx.query(`select set_config('request.jwt.claims', $1, true)`, [JSON.stringify(claims)]);
         await tx.exec('set local role authenticated');
       }
@@ -139,8 +145,8 @@ export class TestDb {
   }
 
   /** As someone who signed in with MFA. */
-  asMfa<T>(who: Person, fn: (tx: Transaction) => Promise<T>): Promise<T> {
-    return this.as(who, fn, { aal: 'aal2' });
+  asMfa<T>(who: Person, fn: (tx: Transaction) => Promise<T>, session: Session = {}): Promise<T> {
+    return this.as(who, fn, { aal: 'aal2', ...session });
   }
 
   /** As the server (service role), e.g. the payment webhook. */

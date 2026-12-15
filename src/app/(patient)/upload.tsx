@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { router } from 'expo-router';
 
 import { Button } from '@/components/Button';
@@ -22,6 +22,8 @@ export default function Upload() {
   const [problem, setProblem] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [done, setDone] = useState(false);
+  // Files that arrived before a later one failed: trying again must not send them twice.
+  const sent = useRef(new Map<string, string>());
 
   async function choose() {
     setProblem(null);
@@ -37,8 +39,12 @@ export default function Upload() {
     setProblem(null);
     try {
       for (const [i, file] of files.entries()) {
+        if (sent.current.has(file.uri)) continue;
         const name = title.trim() ? (files.length > 1 ? `${title.trim()} (${i + 1})` : title.trim()) : file.name;
-        await uploadDocument({ file, by: 'patient', userId, patientId: data?.file?.id ?? null, category, title: name });
+        sent.current.set(
+          file.uri,
+          await uploadDocument({ file, by: 'patient', userId, patientId: data?.file?.id ?? null, category, title: name }),
+        );
       }
       setDone(true);
     } catch (e) {

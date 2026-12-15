@@ -45,7 +45,7 @@ export default function SignIn() {
     <Screen>
       <View style={styles.brand}>
         <Image
-          source={require('../../../assets/brand/logo-mark-512.png')}
+          source={require('../../../assets/brand/logo-mark-on-light.png')}
           style={styles.logo}
           accessibilityIgnoresInvertColors
           accessible={false}

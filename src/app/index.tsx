@@ -1,7 +1,9 @@
 import { ActivityIndicator, StyleSheet, Text, View } from 'react-native';
 import { Redirect } from 'expo-router';
 
+import { Button } from '@/components/Button';
 import { Screen } from '@/components/Screen';
+import { Body, Notice } from '@/components/ui';
 import { env } from '@/lib/env';
 import { useAuth } from '@/providers/AuthProvider';
 import { colors } from '@/theme';
@@ -16,7 +18,7 @@ const HOME = {
 } as const;
 
 export default function Index() {
-  const { area } = useAuth();
+  const { area, unreachable, retry, signOut } = useAuth();
 
   if (!env.isConfigured) {
     return (
@@ -25,6 +27,17 @@ export default function Index() {
           This build has no backend address. Copy .env.example to .env.local, fill in the Supabase
           values and restart.
         </Text>
+      </Screen>
+    );
+  }
+
+  if (unreachable) {
+    return (
+      <Screen title="No connection">
+        <Notice tone="warning">Could not reach the practice to open your account.</Notice>
+        <Body>Check the Wi-Fi or mobile data, then try again.</Body>
+        <Button label="Try again" onPress={retry} />
+        <Button label="Sign out" variant="secondary" onPress={signOut} />
       </Screen>
     );
   }

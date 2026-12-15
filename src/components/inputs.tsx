@@ -1,6 +1,7 @@
 import { Pressable, StyleSheet, Text, TextInput, View, type KeyboardTypeOptions, type TextInputProps } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 
+import { typeDate } from '@/lib/format';
 import { colors, minTouchTarget, radius, spacing } from '@/theme';
 
 type TextFieldProps = {
@@ -50,6 +51,15 @@ export function TextField(p: TextFieldProps) {
       />
       {p.error ? <FieldError text={p.error} /> : null}
     </View>
+  );
+}
+
+type DateFieldProps = Omit<TextFieldProps, 'keyboardType' | 'placeholder' | 'maxLength' | 'multiline'>;
+
+/** A date typed on the number keyboard; the slashes appear by themselves. Read it with typedToIso(). */
+export function DateField(p: DateFieldProps) {
+  return (
+    <TextField {...p} placeholder="DD / MM / YYYY" keyboardType="number-pad" onChangeText={(next) => p.onChangeText(typeDate(next, p.value))} />
   );
 }
 

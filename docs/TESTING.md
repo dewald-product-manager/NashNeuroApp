@@ -15,8 +15,16 @@ There are four ways to run the app. Each step up gets closer to what patients wi
 
 1. Create a free project at [supabase.com](https://supabase.com). Any region is fine for testing.
 2. In the project's **SQL Editor**, run each file in [supabase/migrations/](../supabase/migrations/) **one at a time, in name order** (the second adds the `doctor` role, which must be saved before the third can use it):
-   `20261214000000_profiles` → `…000100_doctor_role` → `…000200_core` → `…000300_forms` → `…000400_documents_messages` → `…000500_certificates_prescriptions` → `…000600_booking_payments_reminders`.
-   With the Supabase CLI instead: `supabase link` then `supabase db push`.
+   `20261214000000_profiles` → `…000100_doctor_role` → `…000200_core` → `…000300_forms` → `…000400_documents_messages` → `…000500_certificates_prescriptions` → `…000600_booking_payments_reminders` → `…000700_signing` → `…000800_review_fixes`.
+
+   **Or** use the Supabase command line, not both (it does not know what the SQL Editor already ran):
+   ```bash
+   npx supabase login
+   npx supabase link --project-ref YOUR-PROJECT-REF
+   npx supabase db push --remote --dry-run
+   npx supabase db push --remote      # then answer y
+   ```
+   `--remote` matters: without it the command looks for a database on this computer.
 3. Under **Authentication → Users → Add user**, create four test accounts, each with **Auto Confirm User** ticked:
    `patient.test@example.com`, `reception.test@example.com`, `doctor.test@example.com`, `admin.test@example.com`.
 4. Give them roles and set up the practice, in the SQL Editor:
@@ -49,11 +57,11 @@ There are four ways to run the app. Each step up gets closer to what patients wi
 8. **Email (optional; needed for "Create an account" and "Forgot your password?").** Connect Resend by following [EMAIL.md](EMAIL.md). Then use real addresses for the test accounts, such as `you+doctor@your-domain`, because email to `@example.com` bounces.
 9. **Payments (optional).** Create a free Paystack test account, then deploy the two server functions with its *test* secret key:
    ```bash
-   supabase functions deploy payments-checkout
-   supabase functions deploy payments-webhook --no-verify-jwt
-   supabase secrets set PAYSTACK_SECRET_KEY=sk_test_... PAYMENT_RETURN_URL=https://example.com/paid
+   npx supabase functions deploy payments-checkout
+   npx supabase functions deploy payments-webhook --no-verify-jwt
+   npx supabase secrets set PAYSTACK_SECRET_KEY=sk_test_... PAYMENT_RETURN_URL=https://example.com/paid
    ```
-   In Paystack's dashboard, set the webhook URL to `https://YOUR-PROJECT.supabase.co/functions/v1/payments-webhook`. Pay with Paystack's test cards. Without this step, "Pay now" shows a polite error; reception can still mark payments taken at the desk.
+   In Paystack's dashboard, set the webhook URL to `https://YOUR-PROJECT.supabase.co/functions/v1/payments-webhook`. Pay with Paystack's test cards. Without this step, "Pay now" shows a polite error; reception can still mark payments taken at the desk, in the patient's file.
 
 ## 1. Automated checks
 
@@ -62,7 +70,7 @@ npm install
 npm run typecheck   # TypeScript (app and tests)
 npm run lint        # ESLint
 npm run doctor      # Expo's 20 project checks
-npm test            # 61 tests: the form rules, the emails, and every database access rule
+npm test            # the documents, the form rules, the emails, and every database access rule
 ```
 
 `npm test` runs the real migrations in PGlite, a copy of Postgres that runs inside Node, so it needs no Docker and no internet. It signs in as patients, reception, the doctor and an admin, with and without MFA, and checks what each can see and change: other patients' records, unsigned drafts, the audit log, double bookings, payment amounts and more. Run it after any change to `supabase/migrations/`.
@@ -86,43 +94,9 @@ This tests real touch, rotation, the fingerprint/PIN lock and screenshot blockin
 
 ## 4. The real APK, installed by QR code
 
-### Once
+**[TABLET.md](TABLET.md)** has every step: the one-time Expo set-up, building, backing up the signing key, installing on a phone or tablet, updating, and setting up a reception tablet.
 
-```bash
-npx eas-cli login
-npx eas-cli init     # creates the project on expo.dev and prints its ID
-```
-
-1. Paste the printed ID into `EAS_PROJECT_ID` in [app.config.ts](../app.config.ts).
-2. Give the cloud build the backend address. The `.env.local` file is never uploaded, so set the values in EAS:
-   ```bash
-   npx eas-cli env:set preview --name EXPO_PUBLIC_SUPABASE_URL --value https://YOUR-PROJECT.supabase.co --visibility plaintext
-   npx eas-cli env:set preview --name EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY --value sb_publishable_... --visibility plaintext
-   ```
-   These two values are public by design: they are built into the app and readable by anyone who has it. **Never** put a secret key in an `EXPO_PUBLIC_` variable.
-
-### Each build
-
-```bash
-npm run build:preview
-```
-
-1. The build runs in Expo's cloud. On the free plan it can wait in a queue, so expect 10–30 minutes.
-2. When it finishes, the terminal and the build page on expo.dev show an **Install** button with a **QR code**.
-3. **Back up the signing key after the first build:** `npx eas-cli credentials` → Android → download the keystore, and store it offline. The same key must later be used on Google Play.
-
-### Installing on a phone or tablet
-
-1. Scan the QR code with the phone camera and open the link. The APK downloads in the browser.
-2. Open the downloaded file. The first time, Android asks to allow **"Install unknown apps"** for the browser: allow it, then go back.
-3. Play Protect may say the app is unknown, or offer to scan it. Choose **Scan app** or **Install anyway**. This is normal for an app that is not yet on Google Play.
-4. Open **NashNeuroSpine**.
-
-**Updating:** install a newer build over the old one; sign-in and data are kept. Android refuses the update if it is signed with a different key, which is why the key backup matters.
-
-**Removing:** long-press the app icon, then **Uninstall**.
-
-> `build:preview` is the team's test build (64-bit phones and emulators). Patients will get `npm run build:apk` (the `sideload` profile, which adds 32-bit budget phones), from the practice's download page with its SHA-256 checksum. Set the same two variables in the `production` environment first.
+> `npm run build:preview` is the test build, for any Android phone or tablet. Patients will get `npm run build:apk` (the `sideload` profile), from the practice's download page with its SHA-256 checksum. Set the same variables in the `production` environment first.
 
 ## What to test
 
@@ -137,6 +111,9 @@ npm run build:preview
 | Forgot your password? with an address that has no account | The same screen as for a real one, and no email |
 | Sign out, as a patient and as staff | Back at the sign-in screen straight away |
 | Go to the home screen for **more than 60 seconds**, then return | "Locked"; fingerprint/PIN unlocks |
+| Close the app fully while signed in, then open it again | Asks for the fingerprint/PIN before showing anything |
+| Locked, aeroplane mode on, tap Sign out | Back at the sign-in screen; the file never shows |
+| Start the app with no internet while signed in | "No connection" with *Try again*, never the wrong area |
 | A phone with **no screen lock** set, after 60 s away | Signed out instead of locked |
 | Take a screenshot (phone/APK) | Blocked, or a black image; the recent-apps preview is blank |
 | Rotate a tablet, at both 8" and 11"; phone text size at maximum | Layout follows; content keeps a readable width; nothing cut off |
@@ -161,15 +138,20 @@ npm run build:preview
 | Check | Expected |
 |---|---|
 | First staff sign-in | "Confirm it is you": set up the authenticator, type the code; then the Today dashboard |
-| Today → Accounts to link | Thandi's request, with any file that has the same ID number or surname; link to it or create a new file |
+| Today → Accounts to link | Thandi's request, with any file that has the same ID number or surname; linking asks you to compare the details first. *Unlink* is in the patient's file |
+| Patients → New patient | Creates a file without an app account; warns when the ID number is already on file |
 | Today → Uploads to check | Open the file, then Accept or Reject |
 | Forms tab → a form | All answers, the signature and its fingerprint; *Copy details into the patient file*; *Mark as filed in GoodX* |
-| Diary | Confirm the patient's request: the patient gets a reminder for the day before |
+| Diary | Confirm the patient's request: the patient gets a reminder for the day before. Also move it, and book a walk-in from the patient's file |
+| Today → To sign, as the doctor | Every draft sick note and prescription, with the patient's name |
+| Patient → a document on hold | *Release to the patient*; a released one can be withdrawn with a reason |
+| Today → privacy request | Read it, answer it, mark it done |
 | Patient → Sick note, as reception | Draft saves; "only the doctor can issue" |
-| The same note, as the doctor | **Sign and issue** asks for the fingerprint/PIN; by default it prints for a handwritten signature and the patient sees "Collect at the practice" |
+| The same note, as the doctor | **Issue** asks for a new authenticator code (or the fingerprint/PIN just after one); it prints with a line for a handwritten signature and the patient sees "Collect at the practice" |
 | Admin → Practice settings → Sick notes: *Sign in the app*; issue another note | The patient can now open it and save it as a PDF |
 | Patient → Prescription with a Schedule 6 line and no quantity in words | Refused |
-| Any prescription | Needs the patient's address, ID number, date of birth and sex in the file first; then prints for a handwritten signature (no AES provider connected) |
+| Any prescription | Needs the patient's address, ID number, date of birth and sex in the file first; then prints for a handwritten signature |
+| Admin → Practice settings → Signing: choose a provider; issue a Schedule 1 script | The doctor can add a PDF signed with that provider; an ordinary PDF is refused ([SIGNING.md](SIGNING.md)) |
 | Patient → Request a payment | The patient sees it under Payments (paying needs step 0.9) |
 | Sign in as reception **without** MFA (if switched off), then on again | With MFA required, an unverified staff session sees no patient data at all |
 

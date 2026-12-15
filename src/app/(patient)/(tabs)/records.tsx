@@ -7,7 +7,7 @@ import { Screen } from '@/components/Screen';
 import { Body, Empty, Heading, Loaded, Notice, Row } from '@/components/ui';
 import { errorText, must, useLoad } from '@/lib/data';
 import { CATEGORY_LABELS, openStoredFile, type DocumentCategory } from '@/lib/files';
-import { formatDate, formatDateOnly } from '@/lib/format';
+import { formatDate, formatDateOnly, formatDay } from '@/lib/format';
 import { supabase } from '@/lib/supabase';
 import { colors, radius, spacing } from '@/theme';
 
@@ -17,7 +17,7 @@ type Doc = {
   id: string; title: string; category: DocumentCategory; direction: 'to_patient' | 'from_patient';
   status: string; storage_path: string; mime_type: string; created_at: string;
 };
-type Score = { id: string; created_at: string; score: number | null };
+type Score = { id: string; created_at: string; score: number };
 
 async function loadRecords() {
   const [notes, scripts, docs, scores] = await Promise.all([
@@ -35,16 +35,17 @@ async function loadRecords() {
         .from('form_submissions')
         .select('id, created_at, score, form_templates!inner(slug)')
         .eq('form_templates.slug', 'pain-score')
-        .order('created_at', { ascending: true })
+        .not('score', 'is', null)
+        .order('created_at', { ascending: false })
         .limit(26),
     ),
   ]);
-  return { notes: notes as SickNote[], scripts: scripts as Script[], docs: docs as Doc[], scores: scores as unknown as Score[] };
+  return { notes: notes as SickNote[], scripts: scripts as Script[], docs: docs as Doc[], scores: (scores as unknown as Score[]).reverse() };
 }
 
 /** Pain over time, as bars from 0 to 10: the outcome a spine patient most wants to see. */
 function PainTrend({ scores }: { scores: Score[] }) {
-  const recent = scores.filter((s) => s.score !== null).slice(-12);
+  const recent = scores.slice(-12);
   if (recent.length === 0) return <Empty>Do a pain check-in now and then to see how your pain changes.</Empty>;
   const summary = recent.map((s) => `${formatDate(s.created_at)}: ${s.score}`).join('; ');
   return (
@@ -53,7 +54,8 @@ function PainTrend({ scores }: { scores: Score[] }) {
         <View key={s.id} style={styles.barSlot}>
           <Text style={styles.barValue}>{s.score}</Text>
           <View style={[styles.bar, { height: 8 + (Number(s.score) / 10) * 112 }]} />
-          <Text style={styles.barLabel}>{new Date(s.created_at).toLocaleDateString('en-ZA', { day: 'numeric', month: 'short' })}</Text>
+          {/* No room for the weekday under a bar. */}
+          <Text style={styles.barLabel}>{formatDay(s.created_at).replace(/^\S+\s/, '')}</Text>
         </View>
       ))}
     </View>
@@ -162,5 +164,5 @@ const styles = StyleSheet.create({
   barSlot: { flex: 1, alignItems: 'center', gap: 4 },
   bar: { width: '70%', maxWidth: 28, backgroundColor: colors.sky, borderRadius: 4 },
   barValue: { fontSize: 13, color: colors.text, fontWeight: '600' },
-  barLabel: { fontSize: 11, color: colors.slate },
+  barLabel: { fontSize: 11, color: colors.slate, textAlign: 'center' },
 });

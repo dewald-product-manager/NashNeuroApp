@@ -79,7 +79,7 @@ test('a new account is linked to a patient file by staff, and brings its earlier
   const carol = await t.person('carol@example.com');
   const { rows: tpl } = await t.sql<{ id: string }>(`select id from public.form_templates where slug = 'call-back'`);
   await t.as(carol, (tx) => tx.query(
-    `insert into public.form_submissions (template_id, answers) values ($1, '{"name": "Carol"}'::jsonb)`, [tpl[0]!.id]));
+    `insert into public.form_submissions (template_id, answers) values ($1, '{"name": "Carol", "phone": "0720000000", "consent": true}'::jsonb)`, [tpl[0]!.id]));
   await t.as(carol, (tx) => tx.query(
     `insert into public.account_link_requests (first_names, surname, id_number) values ('Carol', 'Cedar', '9001015009086')`));
   const seenBefore = await t.as(carol, (tx) => tx.query('select id from public.patients'));

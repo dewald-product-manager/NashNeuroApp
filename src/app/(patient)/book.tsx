@@ -8,16 +8,23 @@ import { Screen } from '@/components/Screen';
 import { Body, Chips, Empty, Heading, Loaded, Notice } from '@/components/ui';
 import { errorText, must, useLoad } from '@/lib/data';
 import { addDays, formatDay, formatDateTime, formatTime, todayIso } from '@/lib/format';
+import { loadMyFile } from '@/lib/patient';
 import { supabase } from '@/lib/supabase';
+import { useAuth } from '@/providers/AuthProvider';
 import { spacing } from '@/theme';
 
 type AppointmentType = { id: string; name: string; description: string | null; duration_minutes: number };
 type Slot = { starts_at: string; ends_at: string };
 
-const loadTypes = async () =>
-  (await must(
-    supabase.from('appointment_types').select('id, name, description, duration_minutes').eq('active', true).eq('bookable_online', true).order('position'),
-  )) as AppointmentType[];
+async function loadBooking(userId: string) {
+  const [types, mine] = await Promise.all([
+    must(
+      supabase.from('appointment_types').select('id, name, description, duration_minutes').eq('active', true).eq('bookable_online', true).order('position'),
+    ),
+    loadMyFile(userId),
+  ]);
+  return { types: types as AppointmentType[], linked: mine.file !== null, asked: mine.request?.status === 'pending' };
+}
 
 async function loadSlots(typeId: string | null, from: string) {
   if (!typeId) return [] as Slot[];
@@ -25,8 +32,11 @@ async function loadSlots(typeId: string | null, from: string) {
 }
 
 export default function Book() {
-  const types = useLoad(loadTypes);
   const [typeId, setTypeId] = useState<string | null>(null);
+  const { session } = useAuth();
+  const userId = session?.user.id ?? '';
+  const { data, loading, error: loadError } = useLoad(() => loadBooking(userId), userId);
+  const type = data?.types.find((t) => t.id === typeId);
   const [week, setWeek] = useState(0);
   const from = addDays(todayIso(), week * 7);
   const slots = useLoad(() => loadSlots(typeId, from), `${typeId}:${from}`);
@@ -68,22 +78,35 @@ export default function Book() {
     );
   }
 
+  if (data && !data.linked) {
+    return (
+      <Screen underHeader>
+        {data.asked ? (
+          <Notice>You can book once the practice has linked your account to your patient file. They are checking your details now.</Notice>
+        ) : (
+          <>
+            <Notice>You can book once the practice has linked your account to your patient file.</Notice>
+            <Button label="Ask to link my account" onPress={() => router.push('/link')} />
+          </>
+        )}
+      </Screen>
+    );
+  }
+
   return (
     <Screen underHeader>
-      <Loaded loading={types.loading} error={types.error}>
+      <Loaded loading={loading} error={loadError}>
         <Heading>What kind of visit?</Heading>
         <Chips
           label="Kind of visit"
-          options={(types.data ?? []).map((t) => ({ value: t.id, label: `${t.name} (${t.duration_minutes} min)` }))}
+          options={(data?.types ?? []).map((t) => ({ value: t.id, label: `${t.name} (${t.duration_minutes} min)` }))}
           value={typeId}
           onChange={(v) => {
             setTypeId(v);
             setChosen(null);
           }}
         />
-        {types.data?.find((t) => t.id === typeId)?.description ? (
-          <Body muted>{types.data.find((t) => t.id === typeId)?.description}</Body>
-        ) : null}
+        {type?.description ? <Body muted>{type.description}</Body> : null}
       </Loaded>
 
       {typeId ? (

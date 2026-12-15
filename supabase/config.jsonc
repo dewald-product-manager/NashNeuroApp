@@ -68,5 +68,8 @@
 
     // Staff sign-in depends on authenticator-app codes.
     "mfa": { "totp": { "enroll_enabled": true, "verify_enabled": true } }
-  }
+  },
+
+  // Paystack cannot send a Supabase sign-in; its own signature is checked in the code instead.
+  "functions": { "payments-webhook": { "verify_jwt": false } }
 }

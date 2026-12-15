@@ -24,7 +24,7 @@ function Letterhead({ s }: { s: SickNoteSnapshot | PrescriptionSnapshot }) {
 
 /** A signed sick note or prescription as issued: the frozen snapshot, never the draft. */
 export function ClinicalDocument({ snapshot, signature }: { snapshot: SickNoteSnapshot | PrescriptionSnapshot; signature: Signature }) {
-  const handwritten = signature.status === 'print_to_sign';
+  const level = signature.signature_level;
   return (
     <Card>
       {signature.status === 'void' ? (
@@ -54,7 +54,7 @@ export function ClinicalDocument({ snapshot, signature }: { snapshot: SickNoteSn
         </>
       )}
       <View style={styles.sign}>
-        {handwritten ? (
+        {signature.status === 'void' ? null : signature.status === 'print_to_sign' ? (
           <Notice tone="warning">
             {snapshot.kind === 'prescription'
               ? 'This prescription must be signed by hand. Collect the signed original at the practice: a pharmacy will not accept a copy.'
@@ -62,10 +62,12 @@ export function ClinicalDocument({ snapshot, signature }: { snapshot: SickNoteSn
           </Notice>
         ) : (
           <Text style={styles.small}>
-            Signed electronically by {snapshot.practitioner.block_letters} · reference {snapshot.serial}
+            {level === 'advanced_electronic'
+              ? `Signed with an advanced electronic signature (${signature.signature_provider})`
+              : 'Signed electronically'} by {snapshot.practitioner.block_letters}
           </Text>
         )}
-        {signature.content_sha256 ? <Text style={styles.small} selectable>Fingerprint {signature.content_sha256}</Text> : null}
+        {signature.content_sha256 ? <Text style={styles.small} selectable>Reference {snapshot.serial} · fingerprint {signature.content_sha256.slice(0, 16)}</Text> : null}
       </View>
     </Card>
   );

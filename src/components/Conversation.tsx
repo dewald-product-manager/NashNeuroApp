@@ -22,8 +22,8 @@ async function loadConversation(threadId: string) {
   return { thread: thread as Thread, messages: messages as Message[] };
 }
 
-/** One message thread, from either side. `side` decides whose messages sit on the right. */
-export function Conversation({ threadId, side, onCloseThread }: { threadId: string; side: 'patient' | 'practice'; onCloseThread?: () => void }) {
+/** One message thread, from either side. `side` decides whose messages sit on the right; only the practice closes or reopens it. */
+export function Conversation({ threadId, side }: { threadId: string; side: 'patient' | 'practice' }) {
   const { data, loading, error, reload } = useLoad(() => loadConversation(threadId), threadId);
   const [draft, setDraft] = useState('');
   const [busy, setBusy] = useState(false);
@@ -37,6 +37,16 @@ export function Conversation({ threadId, side, onCloseThread }: { threadId: stri
     setBusy(false);
     if (sendError) return setProblem(errorText(sendError));
     setDraft('');
+    reload();
+  }
+
+  async function setStatus(status: Thread['status']) {
+    setBusy(true);
+    setProblem(null);
+    const { data: rows, error: e } = await supabase.from('message_threads').update({ status }).eq('id', threadId).select('id');
+    setBusy(false);
+    if (e) return setProblem(errorText(e));
+    if (!rows.length) return setProblem('This has changed. Go back and open the conversation again.');
     reload();
   }
 
@@ -56,13 +66,21 @@ export function Conversation({ threadId, side, onCloseThread }: { threadId: stri
             );
           })}
           {data.thread.status === 'closed' ? (
-            <Notice tone="info">This conversation is closed. Start a new message if you need anything else.</Notice>
+            side === 'patient' ? (
+              <Notice tone="info">This conversation is closed. Start a new message if you need anything else.</Notice>
+            ) : (
+              <>
+                <Notice tone="info">This conversation is closed. The patient cannot reply to it.</Notice>
+                {problem ? <Notice tone="error">{problem}</Notice> : null}
+                <Button label="Open it again" variant="secondary" onPress={() => setStatus('open')} busy={busy} />
+              </>
+            )
           ) : (
             <>
               <TextField id="reply" label="Reply" value={draft} onChangeText={setDraft} multiline maxLength={4000} />
               {problem ? <Notice tone="error">{problem}</Notice> : null}
               <Button label="Send" onPress={send} busy={busy} disabled={!draft.trim()} />
-              {onCloseThread ? <Button label="Close this conversation" variant="secondary" onPress={onCloseThread} /> : null}
+              {side === 'practice' ? <Button label="Close this conversation" variant="secondary" onPress={() => setStatus('closed')} disabled={busy} /> : null}
             </>
           )}
           {side === 'patient' ? <Body muted>Not for emergencies: call 10177 or 112.</Body> : null}

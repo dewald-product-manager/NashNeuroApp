@@ -31,6 +31,11 @@ type AuthState = {
   isAdmin: boolean;
   /** Call once a new password is saved, after "forgot your password". */
   passwordChosen: () => void;
+  /** The account could not be read (no connection): offer to try again, show nothing else. */
+  unreachable: boolean;
+  retry: () => void;
+  /** This sign-in was restored from storage when the app started, not typed in just now. */
+  restored: boolean;
   /** Re-reads the session's assurance level, after MFA. */
   refreshMfa: () => Promise<void>;
   signOut: () => Promise<void>;
@@ -41,7 +46,8 @@ const AuthContext = createContext<AuthState | null>(null);
 const signOut = async () => {
   clearViewedFiles();
   await clearReminderNotifications();
-  await supabase.auth.signOut();
+  // This device only, and it works without a connection: the session is removed here before the server is told.
+  await supabase.auth.signOut({ scope: 'local' });
 };
 
 type Loaded = { userId: string; profile: Profile | null; aal2: boolean; mfaRequired: boolean };
@@ -53,21 +59,29 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [loaded, setLoaded] = useState<Loaded | null>(null);
   // True after a "forgot your password" code was accepted, until a new password is saved.
   const [choosingPassword, setChoosingPassword] = useState(false);
+  const [failedFor, setFailedFor] = useState<string | null>(null);
+  const [attempt, setAttempt] = useState(0);
+  const [restoredUser, setRestoredUser] = useState<string | null>(null);
 
   useEffect(() => {
     if (!env.isConfigured) return;
     clearViewedFiles();
 
     supabase.auth.getSession().then(({ data }) => {
+      setRestoredUser(data.session?.user.id ?? null);
       setSession(data.session);
       setSessionReady(true);
     });
 
     const { data: sub } = supabase.auth.onAuthStateChange((event, next) => {
       if (event === 'PASSWORD_RECOVERY') setChoosingPassword(true);
-      if (event === 'SIGNED_OUT') setChoosingPassword(false);
+      if (event === 'SIGNED_OUT') {
+        setChoosingPassword(false);
+        setRestoredUser(null);
+      }
+      // getSession() above decides what was restored; this event only repeats it.
+      if (event === 'INITIAL_SESSION') return;
       setSession(next);
-      setSessionReady(true);
     });
     return () => sub.subscription.unsubscribe();
   }, []);
@@ -78,11 +92,13 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const loadDetails = useCallback(async (id: string): Promise<Loaded> => {
     // The profile (and so the role) comes from the database, never from anything the app stores.
-    const [{ data: profile }, { data: aal }, { data: settings }] = await Promise.all([
+    const [{ data: profile, error }, { data: aal }, { data: settings }] = await Promise.all([
       supabase.from('profiles').select('id, role, full_name').eq('id', id).single(),
       supabase.auth.mfa.getAuthenticatorAssuranceLevel(),
       supabase.from('app_settings').select('require_staff_mfa').maybeSingle(),
     ]);
+    // Never mistake "could not ask" for "is not staff": that would throw a doctor out of a half-written prescription.
+    if (error) throw error;
     return {
       userId: id,
       profile: (profile as Profile | null) ?? null,
@@ -94,18 +110,35 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     if (!userId) return;
     let cancelled = false;
-    loadDetails(userId).then((next) => {
-      if (!cancelled) setLoaded(next);
-    });
+    loadDetails(userId).then(
+      (next) => {
+        if (cancelled) return;
+        setLoaded(next);
+        setFailedFor(null);
+      },
+      // Details already loaded for this account stay in use; the next token refresh reads them again.
+      () => {
+        if (!cancelled) setFailedFor(userId);
+      },
+    );
     return () => {
       cancelled = true;
     };
-  }, [userId, accessToken, loadDetails]);
+  }, [userId, accessToken, loadDetails, attempt]);
+
+  const retry = useCallback(() => {
+    setFailedFor(null);
+    setAttempt((n) => n + 1);
+  }, []);
 
   const refreshMfa = useCallback(async () => {
     if (!userId) return;
     await supabase.auth.refreshSession();
-    setLoaded(await loadDetails(userId));
+    try {
+      setLoaded(await loadDetails(userId));
+    } catch {
+      setFailedFor(userId);
+    }
   }, [userId, loadDetails]);
 
   const passwordChosen = useCallback(() => setChoosingPassword(false), []);
@@ -136,10 +169,13 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       isDoctor: role === 'doctor',
       isAdmin: role === 'admin',
       passwordChosen,
+      unreachable: area === 'index' && Boolean(userId) && failedFor === userId,
+      retry,
+      restored: Boolean(userId) && restoredUser === userId,
       refreshMfa,
       signOut,
     }),
-    [area, session, profile, isStaff, role, passwordChosen, refreshMfa],
+    [area, session, profile, isStaff, role, passwordChosen, refreshMfa, retry, userId, failedFor, restoredUser],
   );
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;

@@ -60,7 +60,7 @@ const extension = (file: PickedFile) => {
 // Not a secret: storage paths are protected by row-level security, this only keeps names unique.
 const uniqueName = () => `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
 
-async function bytesOf(uri: string): Promise<ArrayBuffer> {
+export async function bytesOf(uri: string): Promise<ArrayBuffer> {
   if (Platform.OS === 'web') return (await fetch(uri)).arrayBuffer();
   return new File(uri).arrayBuffer();
 }

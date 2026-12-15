@@ -5,7 +5,7 @@ import { Button } from '@/components/Button';
 import { TextField } from '@/components/inputs';
 import { Screen } from '@/components/Screen';
 import { Body, Chips, Loaded, Notice } from '@/components/ui';
-import { errorText, useLoad } from '@/lib/data';
+import { errorText, must, useLoad } from '@/lib/data';
 import { loadMyFile } from '@/lib/patient';
 import { supabase } from '@/lib/supabase';
 import { useAuth } from '@/providers/AuthProvider';
@@ -26,15 +26,10 @@ export default function NewMessage() {
     setBusy(true);
     setProblem(null);
     try {
-      const { data: thread, error: threadError } = await supabase
-        .from('message_threads')
-        .insert({ patient_id: data.file.id, subject: subject.trim(), category })
-        .select('id')
-        .single();
-      if (threadError) throw threadError;
-      const id = (thread as { id: string }).id;
-      const { error: messageError } = await supabase.from('messages').insert({ thread_id: id, body: body.trim() });
-      if (messageError) throw messageError;
+      // The conversation and its first message in one step, so a failure leaves neither.
+      const id = (await must(
+        supabase.rpc('start_thread', { p_patient: data.file.id, p_subject: subject.trim(), p_category: category, p_body: body.trim() }),
+      )) as string;
       router.replace({ pathname: '/thread/[id]', params: { id } });
     } catch (e) {
       setProblem(errorText(e));

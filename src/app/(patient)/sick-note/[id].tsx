@@ -5,16 +5,17 @@ import { Button } from '@/components/Button';
 import { ClinicalDocument } from '@/components/ClinicalDocument';
 import { Screen } from '@/components/Screen';
 import { Loaded, Notice } from '@/components/ui';
-import { openAsPdf, sickNoteHtml, type SickNoteSnapshot } from '@/lib/clinicalDocs';
+import { openAsPdf, SIGNATURE_COLUMNS, sickNoteHtml, type Signature, type SickNoteSnapshot } from '@/lib/clinicalDocs';
 import { errorText, must, useLoad } from '@/lib/data';
+import { openStoredFile } from '@/lib/files';
 import { supabase } from '@/lib/supabase';
 
-type Row = { snapshot: SickNoteSnapshot; status: string; content_sha256: string | null; void_reason: string | null };
+type Row = Signature & { snapshot: SickNoteSnapshot; documents: { storage_path: string } | null };
 
 export default function SickNote() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const { data, loading, error } = useLoad(
-    async () => (await must(supabase.from('sick_notes').select('snapshot, status, content_sha256, void_reason').eq('id', id).single())) as Row,
+    async () => (await must(supabase.from('sick_notes').select(`snapshot, ${SIGNATURE_COLUMNS}, documents(storage_path)`).eq('id', id).single())) as unknown as Row,
     id,
   );
   const [problem, setProblem] = useState<string | null>(null);
@@ -22,7 +23,9 @@ export default function SickNote() {
   async function pdf() {
     if (!data) return;
     try {
-      await openAsPdf(sickNoteHtml(data.snapshot, data), `Sick note ${data.snapshot.serial}`);
+      // With an advanced electronic signature, the PDF the doctor signed is the document itself.
+      if (data.documents) await openStoredFile(data.documents.storage_path, 'application/pdf', data.snapshot.serial);
+      else await openAsPdf(sickNoteHtml(data.snapshot, data), `Sick note ${data.snapshot.serial}`);
     } catch (e) {
       setProblem(errorText(e));
     }
@@ -35,7 +38,7 @@ export default function SickNote() {
           <>
             <ClinicalDocument snapshot={data.snapshot} signature={data} />
             {problem ? <Notice tone="error">{problem}</Notice> : null}
-            {data.status === 'signed' ? <Button label="Save or share as PDF" onPress={pdf} /> : null}
+            {data.status === 'signed' ? <Button label={data.documents ? 'Open the signed PDF' : 'Save or share as PDF'} onPress={pdf} /> : null}
           </>
         ) : null}
       </Loaded>

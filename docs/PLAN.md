@@ -18,7 +18,7 @@ _14 December 2026. The actionable summary of [the research report](../reports/Na
 | D3 | **GoodX** | **Build in the app now, integrate later.** Booking, payment requests, sick notes and scripts live in the app's own database; reception marks forms "filed in GoodX" and attaches the PDFs by hand until a partner API exists. Each patient file has a `goodx_reference` for matching. | GoodX has no public API, FHIR/HL7 interface or webhooks; integration needs a partner agreement. National Health Act s17(2) makes any unauthorised link between systems an offence, so document the authorisation. |
 | D4 | **What the app leads with** | Spine-specific intake (the website's forms), outcome scores (once licensed), scan uploads, secure messaging, document exchange, pre-op and post-op education | No South African product offers these. |
 | D5 | **Forms** | Move the website's schemas (`shared/*.js`) into `packages/forms`, shared by the website and the app. The **server** makes the official PDF with a SHA-256 receipt, and every submission records its form version. | One set of rules in two places means the website and the app never drift apart. |
-| D6 | **Sick notes and prescriptions** ⚖ | **Issued in the app, with guardrails enforced by the database** (migration `…000500`): reception drafts; only the named doctor, in an MFA session and after a fingerprint/PIN check, issues; every Rule 16 and Regulation 33 detail must be present and is frozen with a SHA-256 fingerprint; nothing is deleted, only cancelled with a reason; `verify_document(serial)` confirms a serial without the diagnosis. **Signature:** until an accredited AES provider (Altron/LAWtrust, TrustFactory or Impression Signatures) is connected, both print for a handwritten signature and the patient is told to collect them. An admin may switch sick notes to in-app e-signing after taking advice. Scripts become electronic only when the server's `aes_provider` is set, and **Schedule 5–8 always stay handwritten**. | E-prescriptions legally need an advanced electronic signature (AES; Regulation 33). Sick notes need a signature (Ethical Rule 16, BCEA s23), arguably an AES once electronic. HPCSA Rule 17(2) still requires handwritten Schedule 5–8 scripts. Building this in-house is where an app is most likely to break the law. |
+| D6 | **Sick notes and prescriptions** ⚖ | **Issued in the app, with guardrails enforced by the database** (migration `…000500`): reception drafts; only the named doctor, in an MFA session with an authenticator code typed in the last ten minutes, issues (migration `…000700`); every Rule 16 and Regulation 33 detail must be present and is frozen with a SHA-256 fingerprint; nothing is deleted, only cancelled with a reason; `verify_document(serial)` confirms a serial without the diagnosis. **Signature:** until an accredited AES provider (Altron/LAWtrust, TrustFactory or Impression Signatures) is connected, both print for a handwritten signature and the patient is told to collect them. An admin may switch sick notes to in-app e-signing after taking advice. Scripts become electronic only when the server's `aes_provider` is set, and **Schedule 5–8 always stay handwritten**. | E-prescriptions legally need an advanced electronic signature (AES; Regulation 33). Sick notes need a signature (Ethical Rule 16, BCEA s23), arguably an AES once electronic. HPCSA Rule 17(2) still requires handwritten Schedule 5–8 scripts. Building this in-house is where an app is most likely to break the law. |
 | D7 | **Messaging** | Secure messages in the app, never WhatsApp. Messages are filed into the record, triaged (clinical or admin), and show office hours and "not for emergencies, call 10177 or 112". Red-flag symptoms escalate to an in-person review. | The HPCSA calls WhatsApp "not desirable" for telehealth (Booklets 10 and 16). Every electronic communication must be filed in the record. |
 | D8 | **Consent and intake signatures** | An ordinary e-signature: a typed name confirmed with the phone's fingerprint, face or PIN, plus a server timestamp and a SHA-256 of the answers; the patient's agreement to sign electronically is in the form's signature statement | Valid under ECTA s13(2)–(3). A signed form isn't proof of informed consent (Booklet 4), so the doctor still records the discussion. |
 | D9 | **Reception dashboard** | **Built as the app's staff area** (behind staff MFA, `aal2`), which also runs in a browser through Expo web. Before Google Play, consider publishing it only as a web app on its own address so staff-only screens leave the patient APK. | Keeps staff-only code out of the patient APK; data-dense screens are easier on the web. |
@@ -31,7 +31,7 @@ _14 December 2026. The actionable summary of [the research report](../reports/Na
 
 ### Built so far (14 December 2026)
 
-Database (all access rules tested: `npm test`, 61 tests, no Docker needed):
+Database (all access rules tested: `npm test`, no Docker needed):
 - profiles and roles (patient, staff, doctor, admin); staff data needs MFA (`aal2`); append-only audit log the patient can read;
 - patient files, account linking by reception, parent/child proxies, consents, POPIA requests;
 - the website's forms rebuilt as versioned templates (pre-consultation, enquiry, call-back) plus a 0–10 pain check-in; signed, hashed, never editable;
@@ -42,7 +42,7 @@ App (patient): home with reminders, forms with prefill and the website's validat
 
 App (practice): today's dashboard, patient search and file, form inbox (copy details into the file, mark filed in GoodX), uploads to check, account linking, diary, messages, sick-note and prescription editors, assign forms, request payments, send documents, settings (hours, closed days, doctors, signing, MFA, roles).
 
-Not yet: live message updates, the minimum-version gate, kiosk mode, licensed outcome scores, the AES integration, the GoodX link.
+Not yet: live message updates, the minimum-version gate, kiosk mode, licensed outcome scores, a direct AES provider link, the GoodX link.
 
 Timings are estimates for a one- or two-person team. **Real patient data waits for the end of Phase 1.**
 
@@ -141,7 +141,7 @@ Timings are estimates for a one- or two-person team. **Real patient data waits f
   - documents from the practice, with a **clinician hold on sensitive results** (PAIA s61);
   - documents and scans from patients;
   - files viewed from the app's private cache, deleted after viewing and at sign-out.
-- [x] **Sick notes and scripts issued in the app** (D6). Still to do: a public verification page reached by QR code (the `verify_document` function is ready).
+- [x] **Sick notes and scripts issued in the app** (D6). The public check page is built (`verify/`); it still has to go online ([SIGNING.md](SIGNING.md)).
 - [ ] **Push notifications with no health details** (local reminder notifications already use generic text only):
   - Examples: "You have a new message from the practice", "a form is due".
   - Details load in the app after unlock.
@@ -180,7 +180,7 @@ Timings are estimates for a one- or two-person team. **Real patient data waits f
 - [ ] **TestFlight, then the App Store** (Unlisted is an option).
 - [ ] **Until iOS ships:** iPhone patients can use a home-screen web app.
 - [ ] **GoodX partner API**, if granted (D3).
-- [ ] **Accredited AES** for sick notes and scripts (D6): sign the frozen PDF through the provider's API in an Edge Function, then set `aes_provider`.
+- [ ] **Accredited AES** for sick notes and scripts (D6): the doctor can already sign the PDF with the provider and add it in the app ([SIGNING.md](SIGNING.md)). Next, once there is an account: do it through the provider's API in an Edge Function.
 
 ## 3. Security baseline (target: OWASP MASVS L2 + privacy)
 

@@ -2,13 +2,16 @@ import { useState } from 'react';
 import { router, useLocalSearchParams } from 'expo-router';
 
 import { Button } from '@/components/Button';
+import { ConfirmButton } from '@/components/ConfirmButton';
 import { ClinicalDocument } from '@/components/ClinicalDocument';
 import { Checkbox, TextField } from '@/components/inputs';
+import { AttachSignedPdf } from '@/components/staff/AttachSignedPdf';
+import { useSigner } from '@/components/staff/useSigner';
 import { Screen } from '@/components/Screen';
 import { Body, Card, Chips, Heading, Loaded, Notice } from '@/components/ui';
-import { openAsPdf, prescriptionHtml, type PrescriptionSnapshot } from '@/lib/clinicalDocs';
+import { openAsPdf, prescriptionHtml, printDocument, type Signature, type PrescriptionSnapshot } from '@/lib/clinicalDocs';
 import { errorText, must, useLoad } from '@/lib/data';
-import { confirmWithDevice } from '@/lib/deviceAuth';
+import { openStoredFile } from '@/lib/files';
 import { fullName } from '@/lib/patient';
 import { supabase } from '@/lib/supabase';
 import { useAuth } from '@/providers/AuthProvider';
@@ -17,9 +20,9 @@ type Item = {
   medicine: string; strength: string; dosage_form: string; quantity: string; quantity_words: string;
   directions: string; schedule: number; repeats: number;
 };
-type Script = {
+type Script = Signature & {
   id: string; serial: string; patient_id: string; practitioner_id: string; diagnosis_disclosed: boolean; diagnosis: string | null;
-  notes: string | null; status: string; snapshot: PrescriptionSnapshot | null; content_sha256: string | null; void_reason: string | null;
+  notes: string | null; snapshot: PrescriptionSnapshot | null; documents: { storage_path: string } | null;
   patients: { title: string | null; first_names: string | null; surname: string; address: string | null; id_number: string | null; date_of_birth: string | null; sex: string | null } | null;
   prescription_items: (Item & { position: number })[];
 };
@@ -30,7 +33,7 @@ async function load(id: string) {
     must(
       supabase
         .from('prescriptions')
-        .select('*, patients(title, first_names, surname, address, id_number, date_of_birth, sex), prescription_items(*)')
+        .select('*, patients(title, first_names, surname, address, id_number, date_of_birth, sex), prescription_items(*), documents(storage_path)')
         .eq('id', id)
         .single(),
     ),
@@ -40,14 +43,15 @@ async function load(id: string) {
   return {
     script: script as unknown as Script,
     practitioners: practitioners as Practitioner[],
-    aes: Boolean((settings as { aes_provider: string | null }).aes_provider),
+    provider: (settings as { aes_provider: string | null }).aes_provider,
   };
 }
 
 const blank = (): Item => ({ medicine: '', strength: '', dosage_form: '', quantity: '', quantity_words: '', directions: '', schedule: 0, repeats: 0 });
 
-function Draft({ script, practitioners, aes, onDone }: { script: Script; practitioners: Practitioner[]; aes: boolean; onDone: () => void }) {
+function Draft({ script, practitioners, provider, onDone }: { script: Script; practitioners: Practitioner[]; provider: string | null; onDone: () => void }) {
   const { isDoctor, session } = useAuth();
+  const signer = useSigner();
   const [practitioner, setPractitioner] = useState(script.practitioner_id);
   const [disclosed, setDisclosed] = useState(script.diagnosis_disclosed);
   const [diagnosis, setDiagnosis] = useState(script.diagnosis ?? '');
@@ -63,42 +67,33 @@ function Draft({ script, practitioners, aes, onDone }: { script: Script; practit
   const [problem, setProblem] = useState<string | null>(null);
   const p = script.patients;
   const missing = [!p?.address && 'address', !p?.id_number && 'ID number', !p?.date_of_birth && 'date of birth', !p?.sex && 'sex'].filter(Boolean);
-  const handwritten = !aes || items.some((i) => i.schedule >= 5);
+  const byHand = !provider || items.some((i) => i.schedule >= 5);
 
   const setItem = (n: number, change: Partial<Item>) => setItems((prev) => prev.map((it, i) => (i === n ? { ...it, ...change } : it)));
 
-  const fail = (message: string) => {
+  const fail = (message: string): false => {
     setProblem(message);
     return false;
   };
 
-  async function save(): Promise<boolean> {
-    const lines = items.filter((i) => i.medicine.trim());
+  /** Saves the draft and its lines together; returns the version that was saved, which is the one that gets issued. */
+  async function save(): Promise<string | false> {
+    const lines = items.filter((i) => [i.medicine, i.strength, i.dosage_form, i.quantity, i.quantity_words, i.directions].some((v) => v.trim()));
     for (const i of lines) {
+      if (!i.medicine.trim()) return fail('One line has no medicine name. Fill it in, or remove the line.');
       if (!i.quantity.trim() || !i.directions.trim()) return fail(`Give the quantity and directions for ${i.medicine}.`);
       if (i.schedule === 6 && !i.quantity_words.trim()) return fail(`${i.medicine} is Schedule 6: write the quantity in words too.`);
+      if (i.schedule === 6 && i.repeats > 0) return fail(`${i.medicine} is Schedule 6 and cannot be repeated. Set repeats to 0.`);
     }
-    const { error } = await supabase.from('prescriptions').update({
-      practitioner_id: practitioner,
-      diagnosis_disclosed: disclosed,
-      diagnosis: disclosed ? diagnosis.trim() || null : null,
-      notes: notes.trim() || null,
-    }).eq('id', script.id);
+    const { data, error } = await supabase.rpc('save_prescription_draft', {
+      p_id: script.id,
+      p_draft: { practitioner_id: practitioner, diagnosis_disclosed: disclosed, diagnosis: disclosed ? diagnosis : null, notes },
+      p_items: lines.map(({ medicine, strength, dosage_form, quantity, quantity_words, directions, schedule, repeats }) => ({
+        medicine, strength, dosage_form, quantity, quantity_words, directions, schedule, repeats,
+      })),
+    });
     if (error) return fail(errorText(error));
-    // Lines of a draft are replaced as a whole.
-    const { error: delError } = await supabase.from('prescription_items').delete().eq('prescription_id', script.id);
-    if (delError) return fail(errorText(delError));
-    if (lines.length) {
-      const { error: insError } = await supabase.from('prescription_items').insert(
-        lines.map((i, n) => ({
-          prescription_id: script.id, position: n + 1, medicine: i.medicine.trim(), strength: i.strength.trim() || null,
-          dosage_form: i.dosage_form.trim() || null, quantity: i.quantity.trim(), quantity_words: i.quantity_words.trim() || null,
-          directions: i.directions.trim(), schedule: i.schedule, repeats: i.repeats,
-        })),
-      );
-      if (insError) return fail(errorText(insError));
-    }
-    return true;
+    return data as string;
   }
 
   async function saveOnly() {
@@ -114,12 +109,14 @@ function Draft({ script, practitioners, aes, onDone }: { script: Script; practit
       return setProblem('Only the doctor named on the prescription can issue it. Choose yourself as the doctor.');
     }
     setBusy(true);
-    if (!(await save())) return setBusy(false);
-    if (!(await confirmWithDevice('Confirm it is you to issue this prescription'))) {
+    const version = await save();
+    if (!version) return setBusy(false);
+    const wrong = await signer.confirm('Confirm it is you to issue this prescription');
+    if (wrong) {
       setBusy(false);
-      return setProblem('Not issued. Issuing needs your fingerprint, face or phone PIN.');
+      return setProblem(wrong);
     }
-    const { error } = await supabase.rpc('issue_prescription', { p_id: script.id });
+    const { error } = await supabase.rpc('issue_prescription', { p_id: script.id, p_version: version });
     setBusy(false);
     if (error) return setProblem(errorText(error));
     onDone();
@@ -155,15 +152,20 @@ function Draft({ script, practitioners, aes, onDone }: { script: Script; practit
       {disclosed ? <TextField id="dx" label="Diagnosis" value={diagnosis} onChangeText={setDiagnosis} maxLength={300} /> : null}
       <TextField id="notes" label="Note to the pharmacist (optional)" value={notes} onChangeText={setNotes} multiline maxLength={500} />
       <Notice tone="info">
-        {handwritten
-          ? aes
-            ? 'This script has a Schedule 5 or higher medicine, so it prints for your handwritten signature (HPCSA Rule 17(2)).'
-            : 'Until the practice connects an accredited advanced electronic signature, scripts print for your handwritten signature (Regulation 33). The patient is told to collect it.'
-          : 'This script will be signed with the practice’s advanced electronic signature and sent to the patient.'}
+        {byHand
+          ? `${provider ? 'This script has a Schedule 5 or higher medicine' : 'The practice has no accredited electronic signature yet'}, so you print it and sign by hand. The patient is told to collect it.`
+          : `After issuing, print it and sign by hand, or sign the PDF with ${provider} and add it here.`}
       </Notice>
       {problem ? <Notice tone="error">{problem}</Notice> : null}
       <Button label="Save draft" variant="secondary" onPress={saveOnly} busy={busy} />
+      {isDoctor ? signer.field : null}
       {isDoctor ? <Button label="Issue" onPress={issue} busy={busy} /> : <Body muted>The doctor issues prescriptions.</Body>}
+      <ConfirmButton label="Throw this draft away" question="The draft is deleted and cannot be brought back." confirmLabel="Throw it away" variant="danger"
+        onConfirm={async () => {
+          const { error } = await supabase.rpc('discard_draft', { p_kind: 'prescription', p_id: script.id });
+          if (error) setProblem(errorText(error));
+          else router.back();
+        }} />
     </>
   );
 }
@@ -176,6 +178,11 @@ export default function IssuePrescription() {
   const [problem, setProblem] = useState<string | null>(null);
   const script = data?.script;
 
+  const run = (task: () => Promise<void>) => {
+    setProblem(null);
+    task().catch((e) => setProblem(errorText(e)));
+  };
+
   async function voidScript() {
     const { error: e } = await supabase.rpc('void_clinical_document', { p_kind: 'prescription', p_id: id, p_reason: reason.trim() });
     if (e) return setProblem(errorText(e));
@@ -187,17 +194,29 @@ export default function IssuePrescription() {
       <Loaded loading={loading} error={error}>
         {script?.patients ? <Body muted>{`For ${fullName(script.patients)} · ${script.serial}`}</Body> : null}
         {script && data && script.status === 'draft' ? (
-          <Draft script={script} practitioners={data.practitioners} aes={data.aes} onDone={reload} />
+          <Draft script={script} practitioners={data.practitioners} provider={data.provider} onDone={reload} />
         ) : script?.snapshot ? (
           <>
             <ClinicalDocument snapshot={script.snapshot} signature={script} />
             {problem ? <Notice tone="error">{problem}</Notice> : null}
+            {script.status === 'print_to_sign' ? (
+              <Button label="Print for signing" onPress={() => run(() => printDocument(prescriptionHtml(script.snapshot!, script)))} />
+            ) : null}
             <Button
-              label={script.status === 'print_to_sign' ? 'Print for signing' : 'Open as PDF'}
-              onPress={() => openAsPdf(prescriptionHtml(script.snapshot!, script), `Prescription ${script.serial}`).catch((e) => setProblem(errorText(e)))}
+              label={script.documents ? 'Open the signed PDF' : 'Open as PDF'}
+              variant={script.status === 'print_to_sign' ? 'secondary' : 'primary'}
+              onPress={() => run(() => (script.documents
+                ? openStoredFile(script.documents.storage_path, 'application/pdf', `Prescription ${script.serial}`)
+                : openAsPdf(prescriptionHtml(script.snapshot!, script), `Prescription ${script.serial}`)))}
             />
             {script.status === 'print_to_sign' ? (
               <Body muted>Give the patient the signed original. A pharmacy needs the original for Schedule 5 and higher.</Body>
+            ) : null}
+            {isDoctor && script.status === 'print_to_sign' && data?.provider && script.snapshot.items.every((i) => i.schedule <= 4) ? (
+              <AttachSignedPdf
+                kind="prescription" id={script.id} patientId={script.patient_id} title={`Prescription ${script.serial}`} provider={data.provider}
+                html={prescriptionHtml(script.snapshot, script, data.provider)} onDone={reload}
+              />
             ) : null}
             {isDoctor && script.status !== 'void' ? (
               <>

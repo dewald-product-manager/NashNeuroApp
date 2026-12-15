@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { router } from 'expo-router';
 
+import { Button } from '@/components/Button';
 import { Screen } from '@/components/Screen';
 import { TextField } from '@/components/inputs';
 import { Body, Empty, Loaded, Row } from '@/components/ui';
@@ -25,8 +26,10 @@ export default function Patients() {
   const [term, setTerm] = useState('');
   const [applied, setApplied] = useState('');
   const { data, loading, error } = useLoad(() => search(applied), applied);
+  const add = <Button label="New patient" variant="secondary" onPress={() => router.push('/new-patient')} />;
   return (
     <Screen title="Patients">
+      {add}
       <TextField
         id="search"
         label="Find a patient"
@@ -40,7 +43,12 @@ export default function Patients() {
       />
       <Body muted>Opening a patient&apos;s file is recorded in their access log.</Body>
       <Loaded loading={loading} error={error}>
-        {data?.length === 0 ? <Empty>No patients found.</Empty> : null}
+        {data?.length === 0 ? (
+          <>
+            <Empty>No patients found.</Empty>
+            {applied.trim() ? add : null}
+          </>
+        ) : null}
         {data?.map((p) => (
           <Row
             key={p.id}
