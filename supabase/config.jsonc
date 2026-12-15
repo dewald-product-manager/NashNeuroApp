@@ -70,6 +70,6 @@
     "mfa": { "totp": { "enroll_enabled": true, "verify_enabled": true } }
   },
 
-  // Paystack cannot send a Supabase sign-in; its own signature is checked in the code instead.
-  "functions": { "payments-webhook": { "verify_jwt": false } }
+  // Paystack and the website cannot send a Supabase sign-in; their own signatures are checked in the code instead.
+  "functions": { "payments-webhook": { "verify_jwt": false }, "website-referral": { "verify_jwt": false } }
 }

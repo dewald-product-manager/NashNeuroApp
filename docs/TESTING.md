@@ -15,7 +15,7 @@ There are four ways to run the app. Each step up gets closer to what patients wi
 
 1. Create a free project at [supabase.com](https://supabase.com). Any region is fine for testing.
 2. In the project's **SQL Editor**, run each file in [supabase/migrations/](../supabase/migrations/) **one at a time, in name order** (the second adds the `doctor` role, which must be saved before the third can use it):
-   `20261214000000_profiles` → `…000100_doctor_role` → `…000200_core` → `…000300_forms` → `…000400_documents_messages` → `…000500_certificates_prescriptions` → `…000600_booking_payments_reminders` → `…000700_signing` → `…000800_review_fixes`.
+   `20261214000000_profiles` → `…000100_doctor_role` → `…000200_core` → `…000300_forms` → `…000400_documents_messages` → `…000500_certificates_prescriptions` → `…000600_booking_payments_reminders` → `…000700_signing` → `…000800_review_fixes` → `20261215001000_referring_doctors`.
 
    **Or** use the Supabase command line, not both (it does not know what the SQL Editor already ran):
    ```bash

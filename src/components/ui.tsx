@@ -78,8 +78,10 @@ type RowProps = {
 
 /** One line in a list: a title, an optional second line, and a badge or detail on the right. */
 export function Row({ title, subtitle, detail, badge, icon, onPress }: RowProps) {
-  // A long badge on a phone leaves the text a few letters wide, so it goes underneath there.
-  const under = !useTablet() && (badge?.text.length ?? 0) > 12;
+  // A long badge or detail on a phone leaves the text a few letters wide, so it goes underneath there.
+  const phone = !useTablet();
+  const under = phone && (badge?.text.length ?? 0) > 12;
+  const detailUnder = phone && (detail?.length ?? 0) > 12;
   const label = badge ? <Badge tone={badge.tone}>{badge.text}</Badge> : null;
   const content = (
     <>
@@ -88,9 +90,10 @@ export function Row({ title, subtitle, detail, badge, icon, onPress }: RowProps)
         <Text style={styles.rowTitle}>{title}</Text>
         {subtitle ? <Text style={styles.rowSubtitle}>{subtitle}</Text> : null}
         {under ? <View style={styles.hug}>{label}</View> : null}
+        {detailUnder ? <Text style={styles.rowSubtitle}>{detail}</Text> : null}
       </View>
       {under ? null : label}
-      {detail ? <Text style={styles.rowDetail}>{detail}</Text> : null}
+      {detail && !detailUnder ? <Text style={styles.rowDetail}>{detail}</Text> : null}
       {onPress ? <Ionicons name="chevron-forward" size={20} color={colors.slate} /> : null}
     </>
   );

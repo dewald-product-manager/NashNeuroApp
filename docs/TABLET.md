@@ -9,7 +9,7 @@ You need: this computer, the tablet on Wi-Fi, a free [Supabase](https://supabase
 ## A. The test backend (once)
 
 1. Follow **section 0 of [TESTING.md](TESTING.md)**, steps 1 to 6: create the project, load the database, add four test accounts. Keep the **project URL** and the **publishable key** at hand.
-2. If you loaded the database before 15 December 2026, run only the two new files: `20261215000700_signing.sql`, then `20261215000800_review_fixes.sql`.
+2. If you loaded the database before 15 December 2026, run only the three new files, in this order: `20261215000700_signing.sql`, `20261215000800_review_fixes.sql`, `20261215001000_referring_doctors.sql`.
 
 ## B. The cloud build (once)
 
