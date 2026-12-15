@@ -6,8 +6,17 @@ import { env } from '@/lib/env';
 import { useAuth } from '@/providers/AuthProvider';
 import { colors } from '@/theme';
 
+/** The first screen of each area. */
+const HOME = {
+  '(auth)': '/sign-in',
+  mfa: '/mfa',
+  'new-password': '/new-password',
+  '(patient)': '/home',
+  '(staff)': '/dashboard',
+} as const;
+
 export default function Index() {
-  const { loading, session, isStaff, staffVerified } = useAuth();
+  const { area } = useAuth();
 
   if (!env.isConfigured) {
     return (
@@ -20,7 +29,7 @@ export default function Index() {
     );
   }
 
-  if (loading) {
+  if (area === 'index') {
     return (
       <View style={styles.center}>
         <ActivityIndicator size="large" color={colors.ink} />
@@ -28,9 +37,7 @@ export default function Index() {
     );
   }
 
-  if (!session) return <Redirect href="/sign-in" />;
-  if (isStaff) return <Redirect href={staffVerified ? '/dashboard' : '/mfa'} />;
-  return <Redirect href="/home" />;
+  return <Redirect href={HOME[area]} />;
 }
 
 const styles = StyleSheet.create({

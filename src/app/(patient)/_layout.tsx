@@ -2,6 +2,8 @@ import { Stack } from 'expo-router';
 
 import { colors } from '@/theme';
 
+export const unstable_settings = { anchor: '(tabs)' };
+
 /** The patient's side of the app: the tabs, and the screens that open over them. */
 export default function PatientLayout() {
   return (

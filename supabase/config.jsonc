@@ -1,0 +1,72 @@
+{
+  "$schema": "https://supabase.com/schemas/config/v1.json",
+  // Sign-in and email settings for the hosted test project, applied with `supabase config push`.
+  // Only what is written here is pushed; every other project setting stays as it is.
+  // Setup steps: docs/EMAIL.md. Production (self-hosted) uses the same values as environment variables.
+  "project_id": "nashneurospine-app",
+
+  "auth": {
+    "site_url": "https://www.nashneurospine.co.za",
+    // The app checks the same minimum: src/lib/accountRules.ts.
+    "minimum_password_length": 10,
+
+    "rate_limit": {
+      // Emails an hour, for the whole project. Kept low while the Resend account is on the free plan:
+      // its 100 emails a day are shared with the website's forms. Raise it before patients join.
+      "email_sent": 10
+    },
+
+    "email": {
+      "enable_confirmations": true,
+      "double_confirm_changes": true,
+      "max_frequency": "1m",
+      // Codes are typed into the app. The app expects the same length: src/lib/accountRules.ts.
+      "otp_length": 8,
+      "otp_expiry": 900,
+
+      "smtp": {
+        "enabled": true,
+        "host": "smtp.resend.com",
+        "port": 465,
+        "user": "resend",
+        // Read from supabase/.env, which git ignores. Never write the key here.
+        "pass": "env(RESEND_API_KEY)",
+        "admin_email": "app@send.nashneurospine.co.za",
+        "sender_name": "NashNeuroSpine"
+      },
+
+      "template": {
+        "confirmation": {
+          "subject": "Your NashNeuroSpine code",
+          "content_path": "./supabase/templates/confirmation.html"
+        },
+        "recovery": {
+          "subject": "Your code to choose a new password",
+          "content_path": "./supabase/templates/recovery.html"
+        }
+      },
+
+      // Security notices: if someone else did this, the account's owner finds out.
+      "notification": {
+        "password_changed": {
+          "enabled": true,
+          "subject": "Your password was changed",
+          "content_path": "./supabase/templates/password_changed.html"
+        },
+        "mfa_factor_enrolled": {
+          "enabled": true,
+          "subject": "An authenticator app was added to your account",
+          "content_path": "./supabase/templates/mfa_factor_enrolled.html"
+        },
+        "mfa_factor_unenrolled": {
+          "enabled": true,
+          "subject": "An authenticator app was removed from your account",
+          "content_path": "./supabase/templates/mfa_factor_unenrolled.html"
+        }
+      }
+    },
+
+    // Staff sign-in depends on authenticator-app codes.
+    "mfa": { "totp": { "enroll_enabled": true, "verify_enabled": true } }
+  }
+}

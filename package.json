@@ -50,7 +50,8 @@
     "build:play": "npx eas-cli build --platform android --profile production",
     "test:db": "node --test --test-concurrency=1 \"tests/db/*.test.ts\"",
     "test:forms": "node --test \"tests/forms/*.test.ts\"",
-    "test": "npm run test:forms && npm run test:db"
+    "test:email": "node --test \"tests/email/*.test.ts\"",
+    "test": "npm run test:forms && npm run test:email && npm run test:db"
   },
   "private": true
 }

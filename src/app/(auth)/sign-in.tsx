@@ -1,8 +1,11 @@
 import { useState } from 'react';
 import { Image, StyleSheet, Text, TextInput, View } from 'react-native';
+import { router } from 'expo-router';
 
 import { Button } from '@/components/Button';
+import { CodeStep } from '@/components/CodeStep';
 import { Screen } from '@/components/Screen';
+import { errorText } from '@/lib/data';
 import { supabase } from '@/lib/supabase';
 import { colors, minTouchTarget, radius, spacing } from '@/theme';
 
@@ -11,6 +14,8 @@ export default function SignIn() {
   const [password, setPassword] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // The password was right, but the email address was never confirmed.
+  const [unconfirmed, setUnconfirmed] = useState(false);
 
   async function onSignIn() {
     setBusy(true);
@@ -19,9 +24,21 @@ export default function SignIn() {
       email: email.trim(),
       password,
     });
+    if (signInError?.code === 'email_not_confirmed') {
+      // The server says this only after a correct password, so it tells a stranger nothing.
+      await supabase.auth.resend({ type: 'signup', email: email.trim() });
+      setUnconfirmed(true);
+    } else if (signInError?.code === 'invalid_credentials') {
+      // One message for every wrong sign-in, so the screen never reveals whether an email is registered.
+      setError('That email and password do not match. Check them and try again.');
+    } else if (signInError) {
+      setError(errorText(signInError));
+    }
     setBusy(false);
-    // One message for every failure, so the screen never reveals whether an email is registered.
-    if (signInError) setError('That email and password do not match. Check them and try again.');
+  }
+
+  if (unconfirmed) {
+    return <CodeStep title="Confirm your email" kind="email" email={email.trim()} onBack={() => setUnconfirmed(false)} />;
   }
 
   return (
@@ -77,6 +94,8 @@ export default function SignIn() {
       ) : null}
 
       <Button label="Sign in" onPress={onSignIn} busy={busy} disabled={!email || !password} />
+      <Button label="Forgot your password?" variant="secondary" onPress={() => router.push('/forgot-password')} />
+      <Button label="Create an account" variant="secondary" onPress={() => router.push('/sign-up')} />
     </Screen>
   );
 }

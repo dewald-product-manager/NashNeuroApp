@@ -3,6 +3,9 @@ import { Tabs } from 'expo-router';
 import { tabIcon as icon } from '@/components/TabIcon';
 import { colors } from '@/theme';
 
+// The tab to start on when the area opens without a path, after signing in.
+export const unstable_settings = { anchor: 'home' };
+
 export default function PatientTabs() {
   return (
     <Tabs

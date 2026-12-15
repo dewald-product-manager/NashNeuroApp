@@ -15,6 +15,7 @@ The public website lives in a separate repo (`NashNeuroSurgery`). It deliberatel
 |---|---|
 | App | Expo SDK 58 (React Native 0.88, TypeScript, Expo Router) |
 | Backend | Supabase (Postgres with row-level security, Auth with MFA, Storage, Edge Functions), hosted in South Africa for production (see the plan, decision D2) |
+| Email | Resend, through Supabase: sign-up and password codes, security notices ([docs/EMAIL.md](docs/EMAIL.md)) |
 | Payments | Paystack (rand), through two Edge Functions; card details never touch the app |
 | Builds | EAS Build in the cloud: no Android SDK or Java needed on this machine |
 | First release | A sideloaded APK installed by QR code; Google Play after the first version |
@@ -27,7 +28,8 @@ src/
     _layout.tsx         Providers, screenshot blocking, role-based navigation guards
     index.tsx           Sends people to sign-in, MFA, the patient area or the staff area
     mfa.tsx             Staff authenticator set-up and code check
-    (auth)/sign-in.tsx
+    (auth)/             Sign in, create an account, forgot password
+    new-password.tsx    The last step of a password reset
     (patient)/(tabs)/   Home, Forms, My file, Messages, Profile
     (patient)/          Form, upload, booking, payments, sick note, prescription, privacy…
     (staff)/(tabs)/     Today, Patients, Forms, Diary, Messages
@@ -42,10 +44,11 @@ src/
 assets/brand/           Logo mark from the website
 plugins/                Config plugins (no backup or transfer of app data)
 app.config.ts           App config; build-profile-specific settings
-docs/                   PLAN.md (decisions, roadmap) and TESTING.md (test and install)
+docs/                   PLAN.md (decisions, roadmap), TESTING.md (test and install), EMAIL.md (Resend)
 supabase/migrations/    Database schema and row-level security (run in name order)
+supabase/config.jsonc   Sign-in and email settings, with the emails in supabase/templates/
 supabase/functions/     Paystack checkout and webhook (Edge Functions)
-tests/                  Database access tests (PGlite, no Docker) and form-rule tests
+tests/                  Database access tests (PGlite, no Docker), form-rule and email tests
 research_notes/, reports/   The research behind the plan
 ```
 
@@ -59,7 +62,7 @@ cp .env.example .env.local      # then fill in the Supabase URL and publishable 
 npm start                       # scan the QR code with a development build, or press w for web
 npm run typecheck
 npm run lint
-npm test                        # form rules and every database access rule
+npm test                        # form rules, emails and every database access rule
 npm run doctor                  # Expo's project health check
 ```
 
@@ -82,7 +85,7 @@ Each profile sets `APP_BUILD_PROFILE`, which [app.config.ts](app.config.ts) read
 - **Screenshots:** screenshots and screen recording are blocked, and the recent-apps preview is blanked.
 - **No backup or transfer:** app data never leaves the phone by cloud backup or phone-to-phone transfer ([plugins/withNoBackup.js](plugins/withNoBackup.js)).
 - **Minimal permissions:** the release manifest holds only internet, biometrics, vibrate and notifications (show reminders, and keep them after a restart). SMS, accessibility, overlay, microphone, storage and install-packages permissions are blocked; the SMS and accessibility ones would also trigger Play Protect's sideloading block in South Africa.
-- **Sign-in:** uses PKCE, and a failed sign-in never reveals whether an email is registered.
+- **Sign-in:** uses PKCE, and a failed sign-in never reveals whether an email is registered; nor do the sign-up and reset screens. New accounts and new passwords need a code sent by email, and a new password signs out every other device.
 - **Roles:** come from the database, never from the device. The app's route guards only shape navigation; **row-level security on the server is the real control**.
 - **Staff MFA:** staff, the doctor and admins must use an authenticator app; the database refuses patient data to a staff session without it.
 - **Audit:** every staff view and change of a patient's file is logged, append-only; patients can see who opened their file (POPIA s23).

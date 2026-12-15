@@ -2,6 +2,8 @@ import { Stack } from 'expo-router';
 
 import { colors } from '@/theme';
 
+export const unstable_settings = { anchor: '(tabs)' };
+
 /** The practice's side of the app: reception, nurses and the doctor. */
 export default function StaffLayout() {
   return (

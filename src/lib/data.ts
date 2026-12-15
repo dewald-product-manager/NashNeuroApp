@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { useFocusEffect } from 'expo-router';
+import { useIsFocused } from 'expo-router';
+
+import { accountErrorText } from './accountRules';
 
 type Result = { data: unknown; error: { message: string; code?: string } | null };
 
@@ -18,6 +20,8 @@ export async function must(query: PromiseLike<Result>): Promise<unknown> {
  * pass through; access refusals and network failures get a plain sentence instead.
  */
 export function errorText(error: unknown): string {
+  const account = accountErrorText((error as { code?: string } | null)?.code);
+  if (account) return account;
   const message = error instanceof Error ? error.message : String(error ?? '');
   if (/row-level security|permission denied|JWT|not allowed/i.test(message)) {
     return 'You are not allowed to do that. If you think you should be, contact the practice.';
@@ -57,7 +61,10 @@ export function useLoad<T>(load: () => PromiseLike<T>, key = '') {
     };
   }, [key]);
 
-  useFocusEffect(run);
+  // Not useFocusEffect: it never runs on the first screen after signing in or out, because the router
+  // (SDK 58.1) sends no focus event when a guard swaps the screen. The list would load forever.
+  const focused = useIsFocused();
+  useEffect(() => (focused ? run() : undefined), [focused, run]);
 
   const current = result?.key === key ? result : null;
   return {

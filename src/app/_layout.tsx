@@ -7,27 +7,22 @@ import { ScreenCaptureGuard } from '@/components/ScreenCaptureGuard';
 import { AppLockProvider } from '@/providers/AppLockProvider';
 import { AuthProvider, useAuth } from '@/providers/AuthProvider';
 
-function RootNavigator() {
-  const { session, isStaff, staffVerified } = useAuth();
-  const signedIn = Boolean(session);
+const AREAS = ['(auth)', 'mfa', 'new-password', '(patient)', '(staff)'] as const;
 
-  // Which areas a person can open. This only shapes navigation: the database
-  // refuses staff data to patients, and to staff without MFA, whatever the app shows.
+function RootNavigator() {
+  const { area } = useAuth();
+
+  // One area is open at a time. When that changes (signing in or out, MFA), the screen that closed is
+  // replaced by the new area at once. Without redirectTo the app falls back to index, whose own
+  // redirect is lost while the screens are being swapped, which leaves an empty page.
   return (
     <Stack screenOptions={{ headerShown: false }}>
       <Stack.Screen name="index" />
-      <Stack.Protected guard={!signedIn}>
-        <Stack.Screen name="(auth)" />
-      </Stack.Protected>
-      <Stack.Protected guard={signedIn && !isStaff}>
-        <Stack.Screen name="(patient)" />
-      </Stack.Protected>
-      <Stack.Protected guard={signedIn && isStaff && !staffVerified}>
-        <Stack.Screen name="mfa" />
-      </Stack.Protected>
-      <Stack.Protected guard={signedIn && isStaff && staffVerified}>
-        <Stack.Screen name="(staff)" />
-      </Stack.Protected>
+      {AREAS.map((name) => (
+        <Stack.Protected key={name} guard={area === name} redirectTo={area}>
+          <Stack.Screen name={name} />
+        </Stack.Protected>
+      ))}
     </Stack>
   );
 }

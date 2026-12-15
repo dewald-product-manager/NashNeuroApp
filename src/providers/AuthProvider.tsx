@@ -14,16 +14,23 @@ export type Profile = {
   full_name: string | null;
 };
 
+/**
+ * The one part of the app this person can open now, named as in src/app/_layout.tsx.
+ * 'index' while the account is still loading. This only shapes navigation: the database refuses
+ * staff data to patients, and to staff without MFA, whatever the app shows.
+ */
+export type Area = 'index' | '(auth)' | 'mfa' | 'new-password' | '(patient)' | '(staff)';
+
 type AuthState = {
-  loading: boolean;
+  area: Area;
   session: Session | null;
   profile: Profile | null;
   /** Reception, the doctor or an admin: decides which screens to show, nothing more. */
   isStaff: boolean;
   isDoctor: boolean;
   isAdmin: boolean;
-  /** True once a staff session has passed MFA, or when the practice has switched MFA off. */
-  staffVerified: boolean;
+  /** Call once a new password is saved, after "forgot your password". */
+  passwordChosen: () => void;
   /** Re-reads the session's assurance level, after MFA. */
   refreshMfa: () => Promise<void>;
   signOut: () => Promise<void>;
@@ -44,6 +51,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [session, setSession] = useState<Session | null>(null);
   // Which account the loaded details belong to, so stale details are never shown for a new sign-in.
   const [loaded, setLoaded] = useState<Loaded | null>(null);
+  // True after a "forgot your password" code was accepted, until a new password is saved.
+  const [choosingPassword, setChoosingPassword] = useState(false);
 
   useEffect(() => {
     if (!env.isConfigured) return;
@@ -54,7 +63,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       setSessionReady(true);
     });
 
-    const { data: sub } = supabase.auth.onAuthStateChange((_event, next) => {
+    const { data: sub } = supabase.auth.onAuthStateChange((event, next) => {
+      if (event === 'PASSWORD_RECOVERY') setChoosingPassword(true);
+      if (event === 'SIGNED_OUT') setChoosingPassword(false);
       setSession(next);
       setSessionReady(true);
     });
@@ -97,25 +108,38 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     setLoaded(await loadDetails(userId));
   }, [userId, loadDetails]);
 
+  const passwordChosen = useCallback(() => setChoosingPassword(false), []);
+
   const current = userId && loaded?.userId === userId ? loaded : null;
   const profile = current?.profile ?? null;
   const loading = !sessionReady || (Boolean(userId) && !current);
   const role = profile?.role;
   const isStaff = role === 'staff' || role === 'doctor' || role === 'admin';
 
+  // A staff session has passed MFA, or the practice has switched MFA off.
+  const staffVerified = isStaff && (current?.aal2 === true || current?.mfaRequired === false);
+
+  let area: Area;
+  if (loading) area = 'index';
+  else if (!session) area = '(auth)';
+  // Staff pass their second step before anything else, including a new password.
+  else if (isStaff && !staffVerified) area = 'mfa';
+  else if (choosingPassword) area = 'new-password';
+  else area = isStaff ? '(staff)' : '(patient)';
+
   const value = useMemo<AuthState>(
     () => ({
-      loading,
+      area,
       session,
       profile,
       isStaff,
       isDoctor: role === 'doctor',
       isAdmin: role === 'admin',
-      staffVerified: isStaff && (current?.aal2 === true || current?.mfaRequired === false),
+      passwordChosen,
       refreshMfa,
       signOut,
     }),
-    [loading, session, profile, isStaff, role, current?.aal2, current?.mfaRequired, refreshMfa],
+    [area, session, profile, isStaff, role, passwordChosen, refreshMfa],
   );
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;

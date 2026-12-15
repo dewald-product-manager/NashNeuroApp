@@ -35,6 +35,10 @@ yarn-error.*
 .env.*
 !.env.example
 
+# Supabase command line
+supabase/.temp/
+supabase/.branches/
+
 # typescript
 *.tsbuildinfo
 

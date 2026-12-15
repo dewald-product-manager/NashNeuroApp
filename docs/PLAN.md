@@ -25,12 +25,13 @@ _14 December 2026. The actionable summary of [the research report](../reports/Na
 | D10 | **Accounts and ages** ⚖ | Under 12: a parent-managed proxy. 12–17: the teenager's own account; a parent sees it only with the teenager's recorded authorisation. Proxy access ends at 18. Staff verify guardianship. | POPIA s34–35; HPCSA Booklet 9 gives 12-year-olds and older access to their own records. |
 | D11 | **Over-the-air updates** | Only with code signing (Expo Production plan, Play phase). Until then: new APKs plus a minimum-version gate. | Unsigned updates would let anyone who takes over the Expo account push code to every patient's phone. |
 | D12 | **Marketing** | **None at launch.** Reminders are service messages only. | Marketing needs opt-in consent (POPIA s69; opt-out no longer counts since April 2025) and, since April 2026, registration under the Consumer Protection Act. |
+| D13 | **Email** | **Resend**, as Supabase's mail server, on the website's verified domain `send.nashneurospine.co.za` with its own key (chosen 15 December 2026; [EMAIL.md](EMAIL.md)). Only codes and security notices; never health details. | Supabase's own email is for testing only (2 an hour). The practice already uses Resend. It stores emails in the US for 30 days, so it needs an operator agreement, and its free plan's 100 emails a day are shared with the website's forms. |
 
 ## 2. Roadmap
 
 ### Built so far (14 December 2026)
 
-Database (all access rules tested: `npm test`, 57 tests, no Docker needed):
+Database (all access rules tested: `npm test`, 61 tests, no Docker needed):
 - profiles and roles (patient, staff, doctor, admin); staff data needs MFA (`aal2`); append-only audit log the patient can read;
 - patient files, account linking by reception, parent/child proxies, consents, POPIA requests;
 - the website's forms rebuilt as versioned templates (pre-consultation, enquiry, call-back) plus a 0–10 pain check-in; signed, hashed, never editable;
@@ -98,7 +99,7 @@ Timings are estimates for a one- or two-person team. **Real patient data waits f
   - Uploads land in a **quarantine bucket** until an external virus scanner (ClamAV) passes them.
   - Signed links last **60–300 seconds** and are never logged.
 - [ ] **Sign-in:**
-  - Email one-time PIN for patients.
+  - [x] Email and password, with an 8-digit emailed code to create an account or choose a new password (D13). Still to do: connect Resend, and a CAPTCHA on sign-up.
   - **Authenticator-app MFA enforced in the database (`aal2`)** for staff.
   - Leaked-password check and session limits (Supabase Pro).
 - [ ] **Fingerprint/PIN lock tied to a keystore key.** Today it is screen-level only.
@@ -281,6 +282,7 @@ South Africa's most common tablet is **601 dp** wide in portrait, so test right 
 | Development backend (managed Supabase Pro, made-up data only) | US$25 a month |
 | Production backend (self-hosted in South Africa) | ~US$80–250 a month plus operations |
 | Kiosk MDM | free (ManageEngine, up to 25 devices) to ~US$30 per device per year (Knox) |
+| Resend: Free (100 emails a day, shared with the website) → Pro (no daily limit) | US$0–20 a month |
 | SMS (local aggregator, compared with Twilio at US$0.1355) | ~R0.22 a message |
 | Outcome-score licences, AES provider, penetration test | Quotes needed |
 

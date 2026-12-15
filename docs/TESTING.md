@@ -46,7 +46,8 @@ There are four ways to run the app. Each step up gets closer to what patients wi
    cp .env.example .env.local
    # put the URL and publishable key into .env.local
    ```
-8. **Payments (optional).** Create a free Paystack test account, then deploy the two server functions with its *test* secret key:
+8. **Email (optional; needed for "Create an account" and "Forgot your password?").** Connect Resend by following [EMAIL.md](EMAIL.md). Then use real addresses for the test accounts, such as `you+doctor@your-domain`, because email to `@example.com` bounces.
+9. **Payments (optional).** Create a free Paystack test account, then deploy the two server functions with its *test* secret key:
    ```bash
    supabase functions deploy payments-checkout
    supabase functions deploy payments-webhook --no-verify-jwt
@@ -61,7 +62,7 @@ npm install
 npm run typecheck   # TypeScript (app and tests)
 npm run lint        # ESLint
 npm run doctor      # Expo's 20 project checks
-npm test            # 57 tests: the form rules, and every database access rule
+npm test            # 61 tests: the form rules, the emails, and every database access rule
 ```
 
 `npm test` runs the real migrations in PGlite, a copy of Postgres that runs inside Node, so it needs no Docker and no internet. It signs in as patients, reception, the doctor and an admin, with and without MFA, and checks what each can see and change: other patients' records, unsigned drafts, the audit log, double bookings, payment amounts and more. Run it after any change to `supabase/migrations/`.
@@ -131,6 +132,10 @@ npm run build:preview
 |---|---|
 | Start with no `.env.local` / no EAS variables | A "Not configured" screen, not a crash |
 | Sign in with a wrong password | "That email and password do not match…", the same for a wrong email |
+| Create an account with your own email (needs Resend) | An 8-digit code arrives; a wrong code is refused; the right one opens the patient home screen |
+| Forgot your password? (needs Resend) | Code, then a new password; other devices are signed out and a notice arrives by email. Staff are asked for their authenticator code first |
+| Forgot your password? with an address that has no account | The same screen as for a real one, and no email |
+| Sign out, as a patient and as staff | Back at the sign-in screen straight away |
 | Go to the home screen for **more than 60 seconds**, then return | "Locked"; fingerprint/PIN unlocks |
 | A phone with **no screen lock** set, after 60 s away | Signed out instead of locked |
 | Take a screenshot (phone/APK) | Blocked, or a black image; the recent-apps preview is blank |
@@ -165,7 +170,7 @@ npm run build:preview
 | Admin → Practice settings → Sick notes: *Sign in the app*; issue another note | The patient can now open it and save it as a PDF |
 | Patient → Prescription with a Schedule 6 line and no quantity in words | Refused |
 | Any prescription | Needs the patient's address, ID number, date of birth and sex in the file first; then prints for a handwritten signature (no AES provider connected) |
-| Patient → Request a payment | The patient sees it under Payments (paying needs step 0.8) |
+| Patient → Request a payment | The patient sees it under Payments (paying needs step 0.9) |
 | Sign in as reception **without** MFA (if switched off), then on again | With MFA required, an unverified staff session sees no patient data at all |
 
 Report problems with the device model, Android version, and whether it was the browser, Expo Go or the APK.
