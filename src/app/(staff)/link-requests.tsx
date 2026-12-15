@@ -7,28 +7,35 @@ import { Screen } from '@/components/Screen';
 import { Body, Card, Empty, Heading, Label, Loaded, Notice, Row } from '@/components/ui';
 import { errorText, must, useLoad } from '@/lib/data';
 import { formatDateOnly, formatDateTime } from '@/lib/format';
-import { fullName, type PatientFile } from '@/lib/patient';
-import { supabase } from '@/lib/supabase';
+import { fullName, namePattern, type PatientFile } from '@/lib/patient';
+import { backend } from '@/lib/backend';
 import { useAuth } from '@/providers/AuthProvider';
 import { spacing } from '@/theme';
 
 type Request = { id: string; first_names: string; surname: string; id_number: string | null; date_of_birth: string | null; mobile: string | null; created_at: string };
 
+/** Files with the same surname shown for one request. */
+const MOST = 50;
+
 async function load() {
   const requests = (await must(
-    supabase.from('account_link_requests').select('id, first_names, surname, id_number, date_of_birth, mobile, created_at').eq('status', 'pending').order('created_at'),
+    backend.from('account_link_requests').select('id, first_names, surname, id_number, date_of_birth, mobile, created_at').eq('status', 'pending').order('created_at'),
   )) as Request[];
-  // Possible matches: the same ID number, or the same surname.
+  // Possible matches: the same ID number, then the same surname and birth date, then the same surname.
   const matches: Record<string, PatientFile[]> = {};
+  const cut: Record<string, boolean> = {};
   for (const r of requests) {
     const byId = r.id_number
-      ? ((await must(supabase.from('patients').select('*').eq('id_number', r.id_number).limit(5))) as PatientFile[])
+      ? ((await must(backend.from('patients').select('*').eq('id_number', r.id_number).limit(5))) as PatientFile[])
       : [];
-    const bySurname = (await must(supabase.from('patients').select('*').ilike('surname', r.surname).limit(5))) as PatientFile[];
+    const sameSurname = () => backend.from('patients').select('*').ilike('surname', namePattern(r.surname));
+    const byBirth = r.date_of_birth ? ((await must(sameSurname().eq('date_of_birth', r.date_of_birth).limit(5))) as PatientFile[]) : [];
+    const bySurname = (await must(sameSurname().order('first_names').order('date_of_birth').limit(MOST + 1))) as PatientFile[];
+    cut[r.id] = bySurname.length > MOST;
     const seen = new Set<string>();
-    matches[r.id] = [...byId, ...bySurname].filter((p) => !seen.has(p.id) && seen.add(p.id));
+    matches[r.id] = [...byId, ...byBirth, ...bySurname.slice(0, MOST)].filter((p) => !seen.has(p.id) && seen.add(p.id));
   }
-  return { requests, matches };
+  return { requests, matches, cut };
 }
 
 const born = (isoDate: string | null) => (isoDate ? formatDateOnly(isoDate) : 'Not given');
@@ -80,14 +87,14 @@ export default function LinkRequests() {
 
   async function link(requestId: string, patientId: string | null) {
     setProblem(null);
-    const { error: e } = await supabase.rpc('link_account', { p_request: requestId, p_patient: patientId });
+    const { error: e } = await backend.rpc('link_account', { p_request: requestId, p_patient: patientId });
     if (e) setProblem({ id: requestId, text: errorText(e) });
     reload();
   }
 
   async function reject(requestId: string) {
     setProblem(null);
-    const { data: rows, error: e } = await supabase.from('account_link_requests').update({
+    const { data: rows, error: e } = await backend.from('account_link_requests').update({
       status: 'rejected', note: notes[requestId]?.trim() || null, handled_by: session?.user.id, handled_at: new Date().toISOString(),
     }).eq('id', requestId).eq('status', 'pending').select('id');
     if (e) setProblem({ id: requestId, text: errorText(e) });
@@ -121,6 +128,7 @@ export default function LinkRequests() {
                 </View>
               );
             })}
+            {data.cut[r.id] ? <Notice tone="warning">{`Only the first ${MOST} files with this surname are shown. Look the patient up under Patients before you create a new file.`}</Notice> : null}
             {problem?.id === r.id ? <Notice tone="error">{problem.text}</Notice> : null}
             <ConfirmButton
               label="New patient: create a file and link"

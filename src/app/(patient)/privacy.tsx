@@ -7,7 +7,7 @@ import { Body, Chips, Empty, Heading, Loaded, Notice, Row } from '@/components/u
 import { errorText, must, useLoad } from '@/lib/data';
 import { formatDate, formatDateTime } from '@/lib/format';
 import { loadMyFile } from '@/lib/patient';
-import { supabase } from '@/lib/supabase';
+import { backend } from '@/lib/backend';
 import { useAuth } from '@/providers/AuthProvider';
 
 const PRIVACY_VERSION = '2026-12';
@@ -25,9 +25,9 @@ type RequestKind = (typeof REQUEST_KINDS)[number]['value'];
 
 async function loadPrivacy(userId: string) {
   const [consents, requests, access, mine] = await Promise.all([
-    must(supabase.from('consents').select('kind, granted, created_at').order('created_at', { ascending: false })),
-    must(supabase.from('data_requests').select('id, kind, status, created_at, due_at, response').order('created_at', { ascending: false })),
-    must(supabase.from('audit_log').select('at, action, table_name').order('at', { ascending: false }).limit(40)),
+    must(backend.from('consents').select('kind, granted, created_at').order('created_at', { ascending: false })),
+    must(backend.from('data_requests').select('id, kind, status, created_at, due_at, response').order('created_at', { ascending: false })),
+    must(backend.from('audit_log').select('at, action, table_name').order('at', { ascending: false }).limit(40)),
     loadMyFile(userId),
   ]);
   const latest = new Map<string, Consent>();
@@ -51,7 +51,7 @@ export default function Privacy() {
   const [busy, setBusy] = useState(false);
 
   async function setConsent(consentKind: string, granted: boolean) {
-    const { error: e } = await supabase.from('consents').insert({ kind: consentKind, version: PRIVACY_VERSION, granted });
+    const { error: e } = await backend.from('consents').insert({ kind: consentKind, version: PRIVACY_VERSION, granted });
     if (e) setProblem(errorText(e));
     reload();
   }
@@ -59,7 +59,7 @@ export default function Privacy() {
   async function sendRequest() {
     if (!kind) return;
     setBusy(true);
-    const { error: e } = await supabase.from('data_requests').insert({ kind, details: details.trim() || null, patient_id: data?.patientId ?? null });
+    const { error: e } = await backend.from('data_requests').insert({ kind, details: details.trim() || null, patient_id: data?.patientId ?? null });
     setBusy(false);
     if (e) return setProblem(errorText(e));
     setKind(null);

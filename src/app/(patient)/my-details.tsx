@@ -9,7 +9,7 @@ import { Body, Heading, Loaded, Notice } from '@/components/ui';
 import { checkField, tidyField } from '@/forms/field-rules';
 import { errorText, useLoad } from '@/lib/data';
 import { loadMyFile, type PatientFile } from '@/lib/patient';
-import { supabase } from '@/lib/supabase';
+import { backend } from '@/lib/backend';
 import { useAuth } from '@/providers/AuthProvider';
 import { spacing } from '@/theme';
 
@@ -52,7 +52,7 @@ function DetailsForm({ file }: { file: PatientFile }) {
     const details = Object.fromEntries(
       FIELDS.filter((f) => values[f.key] !== before[f.key]).map((f) => [f.key, f.rule ? tidyField(f.rule, values[f.key]) : values[f.key]!.trim()]),
     );
-    const { error } = await supabase.rpc('update_my_details', { p_patient: file.id, p_details: details });
+    const { error } = await backend.rpc('update_my_details', { p_patient: file.id, p_details: details });
     setBusy(false);
     if (error) return setProblem(errorText(error));
     router.back();

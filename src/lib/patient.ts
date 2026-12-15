@@ -1,4 +1,4 @@
-import { supabase } from './supabase';
+import { backend } from './backend';
 import { must } from './data';
 
 export type PatientFile = {
@@ -36,9 +36,9 @@ export const fullName = (p: Pick<PatientFile, 'title' | 'first_names' | 'surname
  */
 export async function loadMyFile(userId: string): Promise<{ file: PatientFile | null; request: LinkRequest | null }> {
   const [files, requests] = await Promise.all([
-    must(supabase.from('patients').select('*').eq('user_id', userId).limit(1)),
+    must(backend.from('patients').select('*').eq('user_id', userId).limit(1)),
     must(
-      supabase
+      backend
         .from('account_link_requests')
         .select('id, status, created_at, note')
         .order('created_at', { ascending: false })
@@ -50,3 +50,9 @@ export async function loadMyFile(userId: string): Promise<{ file: PatientFile | 
     request: ((requests as LinkRequest[])[0] ?? null),
   };
 }
+
+/**
+ * A typed name as a search pattern: letters, digits, spaces, hyphens, and apostrophes. Those are typed straight or
+ * curly, so either finds the other ("_" stands for any one character).
+ */
+export const namePattern = (name: string) => name.replace(/[^\p{L}\p{M}\d '’-]/gu, '').replace(/['’]/g, '_');

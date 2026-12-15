@@ -13,7 +13,7 @@ import { openAsPdf, prescriptionHtml, printDocument, type Signature, type Prescr
 import { errorText, must, useLoad } from '@/lib/data';
 import { openStoredFile } from '@/lib/files';
 import { fullName } from '@/lib/patient';
-import { supabase } from '@/lib/supabase';
+import { backend } from '@/lib/backend';
 import { useAuth } from '@/providers/AuthProvider';
 
 type Item = {
@@ -31,14 +31,14 @@ type Practitioner = { id: string; full_name: string; profile_id: string | null }
 async function load(id: string) {
   const [script, practitioners, settings] = await Promise.all([
     must(
-      supabase
+      backend
         .from('prescriptions')
         .select('*, patients(title, first_names, surname, address, id_number, date_of_birth, sex), prescription_items(*), documents(storage_path)')
         .eq('id', id)
         .single(),
     ),
-    must(supabase.from('practitioners').select('id, full_name, profile_id').eq('active', true).order('full_name')),
-    must(supabase.from('app_settings').select('aes_provider').single()),
+    must(backend.from('practitioners').select('id, full_name, profile_id').eq('active', true).order('full_name')),
+    must(backend.from('app_settings').select('aes_provider').single()),
   ]);
   return {
     script: script as unknown as Script,
@@ -85,7 +85,7 @@ function Draft({ script, practitioners, provider, onDone }: { script: Script; pr
       if (i.schedule === 6 && !i.quantity_words.trim()) return fail(`${i.medicine} is Schedule 6: write the quantity in words too.`);
       if (i.schedule === 6 && i.repeats > 0) return fail(`${i.medicine} is Schedule 6 and cannot be repeated. Set repeats to 0.`);
     }
-    const { data, error } = await supabase.rpc('save_prescription_draft', {
+    const { data, error } = await backend.rpc('save_prescription_draft', {
       p_id: script.id,
       p_draft: { practitioner_id: practitioner, diagnosis_disclosed: disclosed, diagnosis: disclosed ? diagnosis : null, notes },
       p_items: lines.map(({ medicine, strength, dosage_form, quantity, quantity_words, directions, schedule, repeats }) => ({
@@ -116,7 +116,7 @@ function Draft({ script, practitioners, provider, onDone }: { script: Script; pr
       setBusy(false);
       return setProblem(wrong);
     }
-    const { error } = await supabase.rpc('issue_prescription', { p_id: script.id, p_version: version });
+    const { error } = await backend.rpc('issue_prescription', { p_id: script.id, p_version: version });
     setBusy(false);
     if (error) return setProblem(errorText(error));
     onDone();
@@ -162,7 +162,7 @@ function Draft({ script, practitioners, provider, onDone }: { script: Script; pr
       {isDoctor ? <Button label="Issue" onPress={issue} busy={busy} /> : <Body muted>The doctor issues prescriptions.</Body>}
       <ConfirmButton label="Throw this draft away" question="The draft is deleted and cannot be brought back." confirmLabel="Throw it away" variant="danger"
         onConfirm={async () => {
-          const { error } = await supabase.rpc('discard_draft', { p_kind: 'prescription', p_id: script.id });
+          const { error } = await backend.rpc('discard_draft', { p_kind: 'prescription', p_id: script.id });
           if (error) setProblem(errorText(error));
           else router.back();
         }} />
@@ -184,7 +184,7 @@ export default function IssuePrescription() {
   };
 
   async function voidScript() {
-    const { error: e } = await supabase.rpc('void_clinical_document', { p_kind: 'prescription', p_id: id, p_reason: reason.trim() });
+    const { error: e } = await backend.rpc('void_clinical_document', { p_kind: 'prescription', p_id: id, p_reason: reason.trim() });
     if (e) return setProblem(errorText(e));
     reload();
   }

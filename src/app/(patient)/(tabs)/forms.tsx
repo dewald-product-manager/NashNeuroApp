@@ -4,7 +4,7 @@ import { Screen } from '@/components/Screen';
 import { Empty, Heading, Loaded, Row } from '@/components/ui';
 import { must, useLoad } from '@/lib/data';
 import { formatDate } from '@/lib/format';
-import { supabase } from '@/lib/supabase';
+import { backend } from '@/lib/backend';
 import { latestTemplates } from '@/forms/engine';
 import type { FormTemplate } from '@/forms/types';
 
@@ -13,10 +13,10 @@ type Sent = { id: string; reference: string; created_at: string; status: string;
 
 async function loadForms() {
   const [templates, assignments, sent] = await Promise.all([
-    must(supabase.from('form_templates').select('id, slug, version, kind, title, description, available_to_patients').eq('active', true)),
-    must(supabase.from('form_assignments').select('id, template_slug, due_at, note').eq('status', 'open').order('created_at')),
+    must(backend.from('form_templates').select('id, slug, version, kind, title, description, available_to_patients').eq('active', true)),
+    must(backend.from('form_assignments').select('id, template_slug, due_at, note').eq('status', 'open').order('created_at')),
     must(
-      supabase
+      backend
         .from('form_submissions')
         .select('id, reference, created_at, status, score, form_templates(title)')
         .order('created_at', { ascending: false })

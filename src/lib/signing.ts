@@ -2,7 +2,7 @@ import * as Crypto from 'expo-crypto';
 
 import { bytesOf, uploadDocument, type PickedFile } from './files';
 import { isSignedPdf } from './signedPdf';
-import { supabase } from './supabase';
+import { backend } from './backend';
 
 // The database refuses a signature when the last authenticator code is more than ten minutes old.
 // The app asks a little earlier, so nobody is refused while typing.
@@ -10,19 +10,9 @@ const CODE_GOOD_FOR_MS = 8 * 60_000;
 
 /** The signer's authenticator app, and whether a code typed earlier still counts. */
 export async function signerCheck(): Promise<{ factorId: string | null; fresh: boolean }> {
-  const [{ data: factors, error }, { data: level }] = await Promise.all([
-    supabase.auth.mfa.listFactors(),
-    supabase.auth.mfa.getAuthenticatorAssuranceLevel(),
-  ]);
-  if (error) throw error;
-  const typedAt = Math.max(
-    0,
-    ...(level?.currentAuthenticationMethods ?? []).map((m) => (typeof m === 'object' && m.method === 'totp' ? m.timestamp * 1000 : 0)),
-  );
-  return {
-    factorId: factors.totp.find((f) => f.status === 'verified')?.id ?? null,
-    fresh: Date.now() - typedAt < CODE_GOOD_FOR_MS,
-  };
+  const session = await backend.auth.getSession();
+  const typedAt = Math.max(0, ...(session?.amr ?? []).map((m) => (m.method === 'totp' ? m.timestamp * 1000 : 0)));
+  return { factorId: session?.factor_id ?? null, fresh: Date.now() - typedAt < CODE_GOOD_FOR_MS };
 }
 
 /** Files the PDF the doctor signed with the practice's accredited provider, and ties it to the document. */
@@ -40,7 +30,7 @@ export async function attachSignedPdf(options: {
     file: options.file, by: 'practice', userId: options.userId, patientId: options.patientId,
     category: options.kind, title: options.title, clinicianHold: true,
   });
-  const { error } = await supabase.rpc('attach_signed_pdf', {
+  const { error } = await backend.rpc('attach_signed_pdf', {
     p_kind: options.kind, p_id: options.id, p_document: documentId, p_sha256: sha256,
   });
   if (error) throw Object.assign(new Error(error.message), { code: error.code });

@@ -1,0 +1,38 @@
+{
+  // The practice's server on Cloudflare. Setting it up, step by step: docs/SERVER.md.
+  // Nothing secret belongs in this file: secrets are set with `npx wrangler secret put NAME -c server/wrangler.jsonc`.
+  "$schema": "../node_modules/wrangler/config-schema.json",
+  "name": "nashneurospine-app",
+  "main": "src/worker.ts",
+  "compatibility_date": "2026-12-01",
+  "compatibility_flags": ["nodejs_compat"],
+
+  // The page where anyone checks a sick note or prescription. Everything else is the app's own address, /api/.
+  "assets": { "directory": "./public", "run_worker_first": ["/api/*"] },
+
+  // Only the practice's own address. Plain http is switched off in Cloudflare's dashboard (docs/SERVER.md, step 5).
+  "workers_dev": false,
+  "preview_urls": false,
+  "routes": [{ "pattern": "app.nashneurospine.co.za", "custom_domain": true }],
+
+  // The way to the database in South Africa. `npm run db -- connect` makes it and prints the id.
+  "hyperdrive": [{ "binding": "HYPERDRIVE", "id": "PUT-THE-HYPERDRIVE-ID-HERE" }],
+
+  // A first brake on one address asking too much; the limits on passwords and codes are in the database.
+  "ratelimits": [{ "name": "PER_ADDRESS", "namespace_id": "1001", "simple": { "limit": 300, "period": 60 } }],
+
+  // Old codes, sessions and counts are removed every night at 03:15 in South Africa.
+  "triggers": { "crons": ["15 1 * * *"] },
+
+  "vars": {
+    "EMAIL_FROM": "NashNeuroSpine <app@send.nashneurospine.co.za>",
+    "EMAILS_PER_HOUR": "30",
+    "PAYMENT_RETURN_URL": "https://nashneurospine.co.za/",
+    "FILES_ACCOUNT": "PUT-THE-STORAGE-ACCOUNT-NAME-HERE",
+    "FILES_CONTAINER": "patient-files"
+  },
+  // Secrets: AUTH_KEY, FILES_KEY, RESEND_API_KEY, and later PAYSTACK_SECRET_KEY and WEBSITE_REFERRAL_SECRET.
+
+  // Only what the server chooses to log. Cloudflare's own log of each request would keep addresses and file names.
+  "observability": { "logs": { "enabled": true, "invocation_logs": false } }
+}

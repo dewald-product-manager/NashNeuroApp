@@ -1,75 +1,13 @@
-// Runs the real migrations in PGlite (Postgres compiled to WebAssembly) with a
-// small stand-in for the parts of Supabase they rely on: the anon,
-// authenticated and service_role roles, auth.users / auth.uid() / auth.jwt(),
-// and storage.buckets / storage.objects. No Docker and no network needed.
+// Runs the real migrations in PGlite (Postgres compiled to WebAssembly). No Docker and no network needed.
 //
-// Every query a test makes "as" someone runs inside a transaction with the
-// same role and JWT claims Supabase's API would set, so row-level security is
-// exercised exactly as it is in production.
+// Every query a test makes "as" someone runs inside a transaction with the same role and claims the server
+// would set (server/src/db.ts), so row-level security is exercised exactly as it is in production.
 
 import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { PGlite, type Transaction } from '@electric-sql/pglite';
 
-const MIGRATIONS = join(import.meta.dirname, '..', '..', 'supabase', 'migrations');
-
-const SUPABASE_STANDIN = `
-create role anon nologin noinherit;
-create role authenticated nologin noinherit;
-create role service_role nologin noinherit bypassrls;
-
-grant usage on schema public to anon, authenticated, service_role;
--- No default table grants: Supabase stopped giving them (30 May 2026 for new projects).
-alter default privileges in schema public grant all on functions to anon, authenticated, service_role;
-
-create schema auth;
-grant usage on schema auth to anon, authenticated, service_role;
-create table auth.users (
-  id                 uuid primary key default gen_random_uuid(),
-  email              text unique,
-  raw_user_meta_data jsonb not null default '{}'::jsonb,
-  created_at         timestamptz not null default now()
-);
-create function auth.jwt() returns jsonb language sql stable as $$
-  select coalesce(nullif(current_setting('request.jwt.claims', true), ''), '{}')::jsonb
-$$;
-create function auth.uid() returns uuid language sql stable as $$
-  select nullif(auth.jwt() ->> 'sub', '')::uuid
-$$;
-create function auth.role() returns text language sql stable as $$
-  select auth.jwt() ->> 'role'
-$$;
-
-create schema storage;
-grant usage on schema storage to anon, authenticated, service_role;
-create table storage.buckets (
-  id                 text primary key,
-  name               text not null,
-  public             boolean default false,
-  file_size_limit    bigint,
-  allowed_mime_types text[],
-  created_at         timestamptz default now()
-);
-create table storage.objects (
-  id         uuid primary key default gen_random_uuid(),
-  bucket_id  text references storage.buckets (id),
-  name       text not null,
-  owner      uuid,
-  metadata   jsonb,
-  created_at timestamptz default now(),
-  unique (bucket_id, name)
-);
-alter table storage.objects enable row level security;
-grant select on storage.buckets to anon, authenticated, service_role;
-grant select, insert, update, delete on storage.objects to anon, authenticated, service_role;
-create function storage.foldername(name text) returns text[] language plpgsql immutable as $$
-declare
-  parts text[] := string_to_array(name, '/');
-begin
-  return parts[1:array_length(parts, 1) - 1];
-end;
-$$;
-`;
+const MIGRATIONS = join(import.meta.dirname, '..', '..', 'db', 'migrations');
 
 export type Role = 'patient' | 'staff' | 'doctor' | 'admin';
 
@@ -95,7 +33,6 @@ export class TestDb {
 
   static async create(): Promise<TestDb> {
     const db = await PGlite.create();
-    await db.exec(SUPABASE_STANDIN);
     const files = readdirSync(MIGRATIONS).filter((f) => f.endsWith('.sql')).sort();
     for (const file of files) {
       try {
@@ -107,7 +44,7 @@ export class TestDb {
     return new TestDb(db);
   }
 
-  /** Signs someone up (as Supabase Auth would), then sets their role on the server. */
+  /** Signs someone up (as the server does once the emailed code is typed), then sets their role on the server. */
   async person(email: string, role: Role = 'patient', fullName?: string): Promise<Person> {
     const meta = JSON.stringify({ full_name: fullName ?? email.split('@')[0], role: 'admin' });
     const { rows } = await this.db.query<{ id: string }>(

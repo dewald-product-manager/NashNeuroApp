@@ -4,7 +4,7 @@ import { StyleSheet, Text, View } from 'react-native';
 import { Button } from '@/components/Button';
 import { Checkbox, DateField, FieldError, Scale, TextField } from '@/components/inputs';
 import { Body, Card, Chips, Heading, Notice } from '@/components/ui';
-import { pickFiles, type PickedFile } from '@/lib/files';
+import { photosApart, pickFiles, pickPhotos, type PickedFile } from '@/lib/files';
 import { useTablet } from '@/lib/useTablet';
 import { colors, spacing } from '@/theme';
 import { checkField } from './field-rules';
@@ -78,9 +78,9 @@ export function FormView({ schema, initialAnswers = {}, submitLabel = 'Send', bu
     onSubmit({ answers: finalAnswers(schema, answers), signedName: signing ? signedName.trim() : null, files: visibleUploads });
   }
 
-  async function addFiles(fieldId: string) {
+  async function addFiles(fieldId: string, pick: typeof pickPhotos) {
     setFileProblem(null);
-    const { files: picked, problem } = await pickFiles(true);
+    const { files: picked, problem } = await pick();
     if (problem) setFileProblem(problem);
     if (picked.length) {
       onChange?.();
@@ -216,7 +216,10 @@ export function FormView({ schema, initialAnswers = {}, submitLabel = 'Send', bu
             ))}
             {fileProblem ? <Notice tone="error">{fileProblem}</Notice> : null}
             {chosen.length < 8 ? (
-              <Button label={chosen.length ? 'Add another file' : 'Choose files'} variant="secondary" onPress={() => addFiles(field.id)} />
+              <>
+                <Button label={chosen.length ? 'Add another file' : 'Choose files'} variant="secondary" onPress={() => addFiles(field.id, pickFiles)} />
+                {photosApart ? <Button label="Choose photos" variant="secondary" onPress={() => addFiles(field.id, pickPhotos)} /> : null}
+              </>
             ) : null}
           </View>
         );

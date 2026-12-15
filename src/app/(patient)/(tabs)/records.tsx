@@ -8,7 +8,7 @@ import { Body, Empty, Heading, Loaded, Notice, Row } from '@/components/ui';
 import { errorText, must, useLoad } from '@/lib/data';
 import { CATEGORY_LABELS, openStoredFile, type DocumentCategory } from '@/lib/files';
 import { formatDate, formatDateOnly, formatDay } from '@/lib/format';
-import { supabase } from '@/lib/supabase';
+import { backend } from '@/lib/backend';
 import { colors, radius, spacing } from '@/theme';
 
 type SickNote = { id: string; serial: string; status: string; from_date: string; to_date: string; issued_at: string | null };
@@ -21,21 +21,21 @@ type Score = { id: string; created_at: string; score: number };
 
 async function loadRecords() {
   const [notes, scripts, docs, scores] = await Promise.all([
-    must(supabase.from('sick_notes').select('id, serial, status, from_date, to_date, issued_at').order('issued_at', { ascending: false })),
-    must(supabase.from('prescriptions').select('id, serial, status, issued_at').order('issued_at', { ascending: false })),
+    must(backend.from('sick_notes').select('id, serial, status, from_date, to_date, issued_at').order('issued_at', { ascending: false })),
+    must(backend.from('prescriptions').select('id, serial, status, issued_at').order('issued_at', { ascending: false })),
     must(
-      supabase
+      backend
         .from('documents')
         .select('id, title, category, direction, status, storage_path, mime_type, created_at')
-        .is('voided_at', null)
+        .isNull('voided_at')
         .order('created_at', { ascending: false }),
     ),
     must(
-      supabase
+      backend
         .from('form_submissions')
         .select('id, created_at, score, form_templates!inner(slug)')
         .eq('form_templates.slug', 'pain-score')
-        .not('score', 'is', null)
+        .notNull('score')
         .order('created_at', { ascending: false })
         .limit(26),
     ),

@@ -1,7 +1,7 @@
 import type { RuleKind } from './field-rules';
 
 // The shape of form_templates.schema. The website's forms were rebuilt in this
-// shape (supabase/migrations/20261215000300_forms.sql); staff can publish new
+// shape (db/migrations/20261215000300_forms.sql); staff can publish new
 // versions without an app update.
 
 /** An option is a value that is also its label, or [value, label]. */

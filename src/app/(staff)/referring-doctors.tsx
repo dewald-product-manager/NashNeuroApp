@@ -7,7 +7,7 @@ import { Screen } from '@/components/Screen';
 import { Body, Card, Chips, Empty, Heading, Loaded, Notice, Row } from '@/components/ui';
 import { errorText, must, useLoad } from '@/lib/data';
 import { formatDate, formatDateTime } from '@/lib/format';
-import { supabase } from '@/lib/supabase';
+import { backend } from '@/lib/backend';
 import { spacing } from '@/theme';
 
 type Doctor = {
@@ -22,14 +22,14 @@ type Referral = {
 async function load() {
   const [waiting, doctors] = await Promise.all([
     must(
-      supabase
+      backend
         .from('doctor_referrals')
         .select('id, reference, patient_name, urgency, received_at, referring_doctors(full_name, email, phone)')
         .eq('feedback_status', 'waiting')
         .order('received_at'),
     ),
     must(
-      supabase
+      backend
         .from('referring_doctors')
         .select('id, full_name, email, phone, practice_number, hpcsa_number, doctor_referrals(received_at)')
         .eq('active', true)
@@ -55,7 +55,7 @@ export default function ReferringDoctors() {
 
   async function mark(id: string, feedback_status: 'sent' | 'not_needed') {
     setProblem(null);
-    const { error: e } = await supabase.from('doctor_referrals').update({ feedback_status }).eq('id', id);
+    const { error: e } = await backend.from('doctor_referrals').update({ feedback_status }).eq('id', id);
     if (e) setProblem(errorText(e));
     reload();
   }
@@ -63,7 +63,7 @@ export default function ReferringDoctors() {
   async function add() {
     if (!adding?.full_name.trim()) return setProblem('Enter the doctor\'s name.');
     setProblem(null);
-    const { error: e } = await supabase.from('referring_doctors').insert({
+    const { error: e } = await backend.from('referring_doctors').insert({
       full_name: adding.full_name.trim(),
       email: adding.email.trim().toLowerCase() || null,
       phone: adding.phone.trim() || null,

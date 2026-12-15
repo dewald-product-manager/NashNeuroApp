@@ -7,12 +7,12 @@ import { Screen } from '@/components/Screen';
 import { Chips, Heading, Loaded, Notice } from '@/components/ui';
 import { errorText, must, useLoad } from '@/lib/data';
 import { fullName, type PatientFile } from '@/lib/patient';
-import { supabase } from '@/lib/supabase';
+import { backend } from '@/lib/backend';
 
 export default function MessagePatient() {
   const { patient } = useLocalSearchParams<{ patient: string }>();
   const { data, loading, error } = useLoad(
-    async () => (await must(supabase.from('patients').select('title, first_names, surname, user_id').eq('id', patient).single())) as PatientFile,
+    async () => (await must(backend.from('patients').select('title, first_names, surname, user_id').eq('id', patient).single())) as PatientFile,
     patient,
   );
   const [category, setCategory] = useState<'admin' | 'clinical'>('admin');
@@ -25,7 +25,7 @@ export default function MessagePatient() {
     if (!subject.trim() || !body.trim()) return setProblem('Write a subject and a message.');
     setBusy(true);
     setProblem(null);
-    const { data: thread, error: e } = await supabase.rpc('start_thread', {
+    const { data: thread, error: e } = await backend.rpc('start_thread', {
       p_patient: patient, p_subject: subject.trim(), p_category: category, p_body: body.trim(),
     });
     setBusy(false);

@@ -1,15 +1,16 @@
-# Put the app on a tablet, step by step
+# Put the app on an Android tablet, step by step
+
+**An iPad?** It cannot install an APK: follow [IPAD.md](IPAD.md).
 
 Parts A and B are done once. After that a new version is Part C and the install steps of Part D.
 
-**Use made-up data only.** The test backend is outside South Africa ([PLAN.md](PLAN.md), decision D2).
+**Use made-up data only** until the list "Before real patients" in [SERVER.md](SERVER.md) is done.
 
-You need: this computer, the tablet on Wi-Fi, a free [Supabase](https://supabase.com) account and a free [Expo](https://expo.dev/signup) account. No Android Studio, no cable.
+You need: this computer, the tablet on Wi-Fi, the accounts in [SERVER.md](SERVER.md) and a free [Expo](https://expo.dev/signup) account. No Android Studio, no cable.
 
-## A. The test backend (once)
+## A. The server (once)
 
-1. Follow **section 0 of [TESTING.md](TESTING.md)**, steps 1 to 6: create the project, load the database, add four test accounts. Keep the **project URL** and the **publishable key** at hand.
-2. If you loaded the database before 15 December 2026, run only the three new files, in this order: `20261215000700_signing.sql`, `20261215000800_review_fixes.sql`, `20261215001000_referring_doctors.sql`.
+Follow **[SERVER.md](SERVER.md)**, "Set it up for real". An APK needs a server with an `https` address: the one on this computer (`npm run server`) is for the browser and Expo Go only.
 
 ## B. The cloud build (once)
 
@@ -18,10 +19,9 @@ Run these in the repo folder, in order.
 1. `npm install`
 2. `npx eas-cli login` and sign in with the Expo account.
 3. `npx eas-cli init` and answer **yes** to creating the project. It writes a project ID into `app.json`; commit that change.
-4. Give the build the backend address (the two public values, never a secret key):
+4. Give the build the address of the server:
    ```bash
-   npx eas-cli env:set preview --name EXPO_PUBLIC_SUPABASE_URL --value https://YOUR-PROJECT.supabase.co --visibility plaintext
-   npx eas-cli env:set preview --name EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY --value sb_publishable_... --visibility plaintext
+   npx eas-cli env:set preview --name EXPO_PUBLIC_API_URL --value https://app.nashneurospine.co.za --visibility plaintext
    npx eas-cli env:list preview
    ```
 
@@ -66,7 +66,7 @@ Full list: [TESTING.md](TESTING.md), "What to test".
 |---|---|
 | "App not installed" | An older copy signed with another key is there (uninstall it), or storage is full |
 | "Not configured" | Step B4, then build again |
-| Sign-in never works | Check the URL and key with `npx eas-cli env:list preview`; a free Supabase project also pauses after a quiet period: open its dashboard to wake it |
+| Sign-in never works | Open `https://app.nashneurospine.co.za/api/health` in the tablet's browser: it must say `{"ok":true}`. Then check the address with `npx eas-cli env:list preview` |
 | No codes arrive by email | [EMAIL.md](EMAIL.md) |
 | The install button does nothing on Samsung | Auto Blocker is on |
 

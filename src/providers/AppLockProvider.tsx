@@ -1,8 +1,10 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { AppState, BackHandler, Platform, StyleSheet, Text, View } from 'react-native';
 import * as LocalAuthentication from 'expo-local-authentication';
+import { FullWindowOverlay } from 'react-native-screens';
 
 import { Button } from '@/components/Button';
+import { documentMayBeOpen } from '@/lib/files';
 import { useAuth } from '@/providers/AuthProvider';
 import { colors, spacing } from '@/theme';
 
@@ -27,17 +29,22 @@ export function AppLockProvider({ children }: { children: ReactNode }) {
   const [lockedFor, setLockedFor] = useState<string | null>(null);
   // Whoever was still signed in at start and has since unlocked the app.
   const [openedFor, setOpenedFor] = useState<string | null>(null);
+  // iOS shows documents, the share sheet and printing above the app, and nothing here can close them. So whoever
+  // signs out from the lock while one may still be open leaves a cover over it.
+  const [covered, setCovered] = useState(false);
   const backgroundedAt = useRef<number | null>(null);
   const userId = session?.user.id ?? null;
 
+  const leave = useCallback(async () => {
+    // Covered first, uncovered last: the other way round shows the file while signing out.
+    if (Platform.OS === 'ios' && documentMayBeOpen()) setCovered(true);
+    await signOut();
+    setLockedFor(null);
+  }, [signOut]);
+
   const unlock = useCallback(async () => {
     const level = await LocalAuthentication.getEnrolledLevelAsync();
-    if (level === LocalAuthentication.SecurityLevel.NONE) {
-      // Signed out first, uncovered after: the other way round shows the file while signing out.
-      await signOut();
-      setLockedFor(null);
-      return;
-    }
+    if (level === LocalAuthentication.SecurityLevel.NONE) return leave();
     const result = await LocalAuthentication.authenticateAsync({
       promptMessage: 'Unlock NashNeuroSpine',
       disableDeviceFallback: false,
@@ -46,7 +53,7 @@ export function AppLockProvider({ children }: { children: ReactNode }) {
       setLockedFor(null);
       setOpenedFor(userId);
     }
-  }, [signOut, userId]);
+  }, [leave, userId]);
 
   const startLock = Platform.OS !== 'web' && restored && openedFor !== userId;
   useEffect(() => {
@@ -81,24 +88,24 @@ export function AppLockProvider({ children }: { children: ReactNode }) {
     return () => sub.remove();
   }, [showLock]);
 
+  const lock = covered ? (
+    <View style={styles.overlay} accessibilityViewIsModal>
+      <Text style={styles.title}>Signed out</Text>
+      <Text style={styles.body}>Close the app fully and open it again. That also closes any document that was still open.</Text>
+    </View>
+  ) : showLock ? (
+    <View style={styles.overlay} accessibilityViewIsModal>
+      <Text style={styles.title}>Locked</Text>
+      <Text style={styles.body}>Your medical information is hidden until you unlock the app.</Text>
+      <Button label="Unlock" onPress={unlock} />
+      <Button label="Sign out" variant="secondary" onPress={leave} />
+    </View>
+  ) : null;
+
   return (
     <>
       {children}
-      {showLock && (
-        <View style={styles.overlay} accessibilityViewIsModal>
-          <Text style={styles.title}>Locked</Text>
-          <Text style={styles.body}>Your medical information is hidden until you unlock the app.</Text>
-          <Button label="Unlock" onPress={unlock} />
-          <Button
-            label="Sign out"
-            variant="secondary"
-            onPress={async () => {
-              await signOut();
-              setLockedFor(null);
-            }}
-          />
-        </View>
-      )}
+      {lock && Platform.OS === 'ios' ? <FullWindowOverlay>{lock}</FullWindowOverlay> : lock}
     </>
   );
 }

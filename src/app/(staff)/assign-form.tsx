@@ -8,14 +8,14 @@ import { Chips, Loaded, Notice } from '@/components/ui';
 import { latestTemplates } from '@/forms/engine';
 import { errorText, must, useLoad } from '@/lib/data';
 import { typedToIso } from '@/lib/format';
-import { supabase } from '@/lib/supabase';
+import { backend } from '@/lib/backend';
 
 type Template = { slug: string; version: number; title: string };
 
 export default function AssignForm() {
   const { patient } = useLocalSearchParams<{ patient: string }>();
   const { data, loading, error } = useLoad(async () =>
-    latestTemplates((await must(supabase.from('form_templates').select('slug, version, title').eq('active', true))) as Template[]),
+    latestTemplates((await must(backend.from('form_templates').select('slug, version, title').eq('active', true))) as Template[]),
   );
   const [slug, setSlug] = useState<string | null>(null);
   const [due, setDue] = useState('');
@@ -29,7 +29,7 @@ export default function AssignForm() {
     const dueIso = due.trim() ? typedToIso(due) : null;
     if (due.trim() && !dueIso) return setProblem('Write the date as DD / MM / YYYY.');
     setBusy(true);
-    const failed = await must(supabase.from('form_assignments').insert({
+    const failed = await must(backend.from('form_assignments').insert({
       patient_id: patient, template_slug: slug, note: note.trim() || null,
       due_at: dueIso ? new Date(`${dueIso}T17:00:00+02:00`).toISOString() : null,
     })).then(() => null, errorText);

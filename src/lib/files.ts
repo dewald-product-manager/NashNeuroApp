@@ -1,13 +1,13 @@
 import { Platform } from 'react-native';
 import * as DocumentPicker from 'expo-document-picker';
+import * as ImagePicker from 'expo-image-picker';
 import * as Sharing from 'expo-sharing';
 import { Directory, File, Paths } from 'expo-file-system';
 
-import { supabase } from './supabase';
+import { backend } from './backend';
 
-export const BUCKET = 'patient-files';
 export const MAX_BYTES = 20 * 1024 * 1024;
-// The same list the storage bucket enforces on the server.
+// The server enforces the same list (storage.buckets).
 const ALLOWED = [
   'application/pdf', 'image/jpeg', 'image/png', 'image/heic', 'image/heif',
   'image/webp', 'image/tiff', 'application/dicom',
@@ -38,16 +38,28 @@ export const CATEGORY_LABELS: Record<DocumentCategory, string> = {
 export async function pickFiles(multiple = true): Promise<{ files: PickedFile[]; problem?: string }> {
   const result = await DocumentPicker.getDocumentAsync({ type: ALLOWED, multiple, copyToCacheDirectory: true });
   if (result.canceled) return { files: [] };
-  const files: PickedFile[] = [];
-  for (const asset of result.assets) {
-    const mimeType = asset.mimeType ?? 'application/octet-stream';
-    if (!ALLOWED.includes(mimeType)) {
-      return { files: [], problem: `${asset.name} is not a PDF or a photo. Send PDFs and photos only.` };
-    }
-    if ((asset.size ?? 0) > MAX_BYTES) {
-      return { files: [], problem: `${asset.name} is larger than 20 MB. Send a smaller copy, or a photo of each page.` };
-    }
-    files.push({ uri: asset.uri, name: asset.name, mimeType, size: asset.size ?? 0 });
+  return checked(result.assets.map((a) => ({ uri: a.uri, name: a.name, mimeType: a.mimeType ?? 'application/octet-stream', size: a.size ?? 0 })));
+}
+
+/** On iPhone and iPad the file picker shows the Files app only, so pictures in Photos need a button of their own. */
+export const photosApart = Platform.OS === 'ios';
+
+export async function pickPhotos(): Promise<{ files: PickedFile[]; problem?: string }> {
+  const result = await ImagePicker.launchImageLibraryAsync({ mediaTypes: ['images'], allowsMultipleSelection: true, selectionLimit: 8 });
+  if (result.canceled) return { files: [] };
+  return checked(result.assets.map((a, i) => {
+    const ending = a.uri.split('.').pop()?.toLowerCase() ?? '';
+    return {
+      uri: a.uri, name: a.fileName ?? `Photo ${i + 1}.${ending || 'jpg'}`,
+      mimeType: a.mimeType ?? (ending === 'jpg' ? 'image/jpeg' : `image/${ending}`), size: a.fileSize ?? new File(a.uri).size,
+    };
+  }));
+}
+
+function checked(files: PickedFile[]): { files: PickedFile[]; problem?: string } {
+  for (const { name, mimeType, size } of files) {
+    if (!ALLOWED.includes(mimeType)) return { files: [], problem: `${name} is not a PDF or a photo. Send PDFs and photos only.` };
+    if (size > MAX_BYTES) return { files: [], problem: `${name} is larger than 20 MB. Send a smaller copy, or a photo of each page.` };
   }
   return { files };
 }
@@ -82,10 +94,14 @@ export async function uploadDocument(options: {
   const { file, by, userId, patientId, category } = options;
   const folder = by === 'patient' ? `uploads/${userId}` : `practice/${patientId}`;
   const path = `${folder}/${uniqueName()}.${extension(file)}`;
-  const { error: uploadError } = await supabase.storage
-    .from(BUCKET)
-    .upload(path, await bytesOf(file.uri), { contentType: file.mimeType, upsert: false });
-  if (uploadError) throw new Error('The file could not be sent. Check your connection and try again.');
+  const { error: uploadError } = await backend.files.upload(path, await bytesOf(file.uri), file.mimeType);
+  if (uploadError) {
+    throw new Error(uploadError.code === 'bad_file' || uploadError.code === 'too_large'
+      ? uploadError.message
+      : uploadError.code === 'too_slow'
+      ? 'This took too long. Try again on Wi-Fi, or send a smaller copy.'
+      : 'The file could not be sent. Check your connection and try again.');
+  }
 
   const row = {
     patient_id: patientId,
@@ -97,29 +113,65 @@ export async function uploadDocument(options: {
     size_bytes: Math.max(file.size, 1),
     ...(by === 'practice' ? { status: 'available', clinician_hold: options.clinicianHold ?? false } : {}),
   };
-  const { data, error } = await supabase.from('documents').insert(row).select('id').single();
+  const { data, error } = await backend.from('documents').insert(row).select('id').single();
   if (error || !data) throw new Error('The file was sent but could not be filed. Please tell the practice.');
   return (data as { id: string }).id;
 }
 
+let shown = false;
+/** Whether a document, the share sheet or the print panel was opened since the start: iOS does not say when it closes. */
+export const documentMayBeOpen = () => shown;
+export const documentOpens = () => {
+  shown = true;
+};
+
 const viewFolder = () => new Directory(Paths.cache, 'nns-view');
 
 /**
- * Opens a stored file with a link that works for one minute. On a phone the
- * file is kept in the app's private cache only while it is open, and the cache
- * is cleared at the next start and at sign-out.
+ * Opens a stored file. There is no link to it that anyone else could use: the server
+ * sends it only to whoever may see it. On a phone the file is kept in the app's private
+ * cache only while it is open, and the cache is cleared at the next start and at sign-out.
+ * `first` is what must happen before the file is fetched, such as noting who looked.
  */
-export async function openStoredFile(path: string, mimeType: string, title: string) {
-  const { data, error } = await supabase.storage.from(BUCKET).createSignedUrl(path, 60);
-  if (error || !data) throw new Error('This file cannot be opened right now.');
+export async function openStoredFile(path: string, mimeType: string, title: string, first?: () => Promise<unknown>) {
+  const unavailable = () => new Error('This file cannot be opened right now.');
   if (Platform.OS === 'web') {
-    window.open(data.signedUrl, '_blank', 'noopener');
+    // The tab first: browsers refuse one that opens long after the click.
+    const tab = window.open('', '_blank');
+    if (!tab) throw new Error('The browser blocked the new tab. Allow pop-ups for this page, then try again.');
+    // A new tab starts with a copy of this tab's storage. The sign-in in it must not outlive this tab.
+    try {
+      tab.sessionStorage.clear();
+    } catch {
+      // No storage, so nothing was copied.
+    }
+    tab.opener = null;
+    try {
+      await first?.();
+    } catch (error) {
+      tab.close();
+      throw error;
+    }
+    const { url, headers } = backend.files.source(path);
+    const file = await fetch(url, { headers }).then((answer) => (answer.ok ? answer.blob() : null)).catch(() => null);
+    if (!file) {
+      tab.close();
+      throw unavailable();
+    }
+    const local = URL.createObjectURL(file);
+    tab.location.href = local;
+    setTimeout(() => URL.revokeObjectURL(local), 60_000);
     return;
   }
+  await first?.();
+  const { url, headers } = backend.files.source(path);
   const folder = viewFolder();
   if (!folder.exists) folder.create({ intermediates: true });
   const name = path.split('/').pop() ?? 'document';
-  const target = await File.downloadFileAsync(data.signedUrl, new File(folder, name), { idempotent: true });
+  const target = await File.downloadFileAsync(url, new File(folder, name), { headers, idempotent: true }).catch(() => {
+    throw unavailable();
+  });
+  documentOpens();
   try {
     await target.preview({ mimeType, title });
   } catch {
@@ -131,6 +183,7 @@ export async function openStoredFile(path: string, mimeType: string, title: stri
 export async function openLocalFile(uri: string, mimeType: string, title: string) {
   if (Platform.OS === 'web') return;
   const file = new File(uri);
+  documentOpens();
   try {
     await file.preview({ mimeType, title });
   } catch {
@@ -138,13 +191,15 @@ export async function openLocalFile(uri: string, mimeType: string, title: string
   }
 }
 
-/** Removes every downloaded copy of a patient file from the phone. */
+/** Removes every copy of a patient file from the phone: opened ones, and the pickers' copies of sent ones. */
 export function clearViewedFiles() {
   if (Platform.OS === 'web') return;
-  try {
-    const folder = viewFolder();
-    if (folder.exists) folder.delete();
-  } catch {
-    // Nothing to clear.
+  for (const name of ['nns-view', 'DocumentPicker', 'ImagePicker', 'Print']) {
+    try {
+      const folder = new Directory(Paths.cache, name);
+      if (folder.exists) folder.delete();
+    } catch {
+      // Nothing to clear.
+    }
   }
 }

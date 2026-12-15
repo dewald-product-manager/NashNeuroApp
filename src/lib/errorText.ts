@@ -1,5 +1,9 @@
 import { accountErrorText } from './accountRules';
 
+/** For a code from the authenticator app: the other reasons for a refusal must not read as a wrong code. */
+export const authenticatorErrorText = (error: { code?: string; message?: string } | null) =>
+  error?.code === 'otp_expired' ? 'That code did not work. Codes change every 30 seconds: use the newest one.' : errorText(error);
+
 /**
  * Words a person can act on. The database's own messages (written for patients)
  * pass through; access refusals and network failures get a plain sentence instead.
@@ -7,7 +11,7 @@ import { accountErrorText } from './accountRules';
 export function errorText(error: unknown): string {
   const account = accountErrorText((error as { code?: string } | null)?.code);
   if (account) return account;
-  // Supabase returns plain objects with a message, not always an Error.
+  // The backend's errors are plain objects with a message, not an Error.
   const message = String((error as { message?: string } | null)?.message ?? error ?? '');
   if (/row-level security|permission denied|JWT|not allowed/i.test(message)) {
     return 'You are not allowed to do that. If you think you should be, contact the practice.';

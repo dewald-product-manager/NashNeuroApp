@@ -6,7 +6,7 @@ import { TextField } from '@/components/inputs';
 import { Screen } from '@/components/Screen';
 import { Body, Chips, Heading, Loaded, Notice, Row } from '@/components/ui';
 import { errorText, useLoad } from '@/lib/data';
-import { CATEGORY_LABELS, pickFiles, uploadDocument, type DocumentCategory, type PickedFile } from '@/lib/files';
+import { CATEGORY_LABELS, photosApart, pickFiles, pickPhotos, uploadDocument, type DocumentCategory, type PickedFile } from '@/lib/files';
 import { loadMyFile } from '@/lib/patient';
 import { useAuth } from '@/providers/AuthProvider';
 
@@ -25,9 +25,9 @@ export default function Upload() {
   // Files that arrived before a later one failed: trying again must not send them twice.
   const sent = useRef(new Map<string, string>());
 
-  async function choose() {
+  async function choose(pick: typeof pickPhotos) {
     setProblem(null);
-    const picked = await pickFiles(true);
+    const picked = await pick();
     if (picked.problem) setProblem(picked.problem);
     setFiles((prev) => [...prev, ...picked.files].slice(0, 8));
   }
@@ -82,7 +82,8 @@ export default function Upload() {
         {files.map((f, i) => (
           <Row key={`${f.uri}-${i}`} icon="document-outline" title={f.name} subtitle={`${Math.ceil(f.size / 1024)} KB`} />
         ))}
-        <Button label={files.length ? 'Add another file' : 'Choose files'} variant="secondary" onPress={choose} />
+        <Button label={files.length ? 'Add another file' : 'Choose files'} variant="secondary" onPress={() => choose(pickFiles)} />
+        {photosApart ? <Button label="Choose photos" variant="secondary" onPress={() => choose(pickPhotos)} /> : null}
         {problem ? <Notice tone="error">{problem}</Notice> : null}
         <Button label="Send to the practice" onPress={send} busy={busy} disabled={files.length === 0} />
       </Loaded>

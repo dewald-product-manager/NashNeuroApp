@@ -11,7 +11,7 @@ import { errorText, must, useLoad } from '@/lib/data';
 import { CATEGORY_LABELS, type DocumentCategory } from '@/lib/files';
 import { formatDate, formatDateOnly, formatDateTime, formatRand, todayIso } from '@/lib/format';
 import { fullName, type PatientFile } from '@/lib/patient';
-import { supabase } from '@/lib/supabase';
+import { backend } from '@/lib/backend';
 import { useAuth } from '@/providers/AuthProvider';
 import { spacing } from '@/theme';
 
@@ -24,13 +24,13 @@ type Payment = { id: string; description: string; amount_cents: number; status: 
 
 async function loadPatient(id: string) {
   const [file, submissions, docs, notes, scripts, appointments, payments] = await Promise.all([
-    must(supabase.from('patients').select('*').eq('id', id).single()),
-    must(supabase.from('form_submissions').select('id, reference, created_at, status, score, form_templates(title, slug)').eq('patient_id', id).order('created_at', { ascending: false })),
-    must(supabase.from('documents').select('id, title, category, direction, status, clinician_hold, created_at, voided_at').eq('patient_id', id).order('created_at', { ascending: false })),
-    must(supabase.from('sick_notes').select('id, serial, status, from_date, to_date, created_at').eq('patient_id', id).order('created_at', { ascending: false })),
-    must(supabase.from('prescriptions').select('id, serial, status, created_at').eq('patient_id', id).order('created_at', { ascending: false })),
-    must(supabase.from('appointments').select('id, starts_at, status, appointment_types(name)').eq('patient_id', id).order('starts_at', { ascending: false }).limit(10)),
-    must(supabase.from('payment_requests').select('id, description, amount_cents, status, created_at').eq('patient_id', id).order('created_at', { ascending: false }).limit(10)),
+    must(backend.from('patients').select('*').eq('id', id).single()),
+    must(backend.from('form_submissions').select('id, reference, created_at, status, score, form_templates(title, slug)').eq('patient_id', id).order('created_at', { ascending: false })),
+    must(backend.from('documents').select('id, title, category, direction, status, clinician_hold, created_at, voided_at').eq('patient_id', id).order('created_at', { ascending: false })),
+    must(backend.from('sick_notes').select('id, serial, status, from_date, to_date, created_at').eq('patient_id', id).order('created_at', { ascending: false })),
+    must(backend.from('prescriptions').select('id, serial, status, created_at').eq('patient_id', id).order('created_at', { ascending: false })),
+    must(backend.from('appointments').select('id, starts_at, status, appointment_types(name)').eq('patient_id', id).order('starts_at', { ascending: false }).limit(10)),
+    must(backend.from('payment_requests').select('id, description, amount_cents, status, created_at').eq('patient_id', id).order('created_at', { ascending: false }).limit(10)),
   ]);
   return {
     file: file as PatientFile,
@@ -76,7 +76,7 @@ export default function PatientDetail() {
 
   // Opening a patient's file is recorded in their access log (POPIA s23; they can see it in the app).
   useEffect(() => {
-    void supabase.rpc('log_patient_view', { p_patient: id, p_what: 'patient file' });
+    void backend.rpc('log_patient_view', { p_patient: id, p_what: 'patient file' });
   }, [id]);
 
   const openDraft = (table: DraftTable, draft: string) => {
@@ -102,21 +102,21 @@ export default function PatientDetail() {
 
   async function createDraft(table: DraftTable) {
     setProblem(null);
-    const { data: doctors, error: doctorsError } = await supabase.from('practitioners').select('id, profile_id').eq('active', true).order('created_at');
+    const { data: doctors, error: doctorsError } = await backend.from('practitioners').select('id, profile_id').eq('active', true).order('created_at');
     if (doctorsError) return setProblem({ at: 'actions', text: errorText(doctorsError) });
-    const practitioner = (doctors.find((d) => d.profile_id === session?.user.id) ?? doctors[0])?.id;
+    const practitioner = ((doctors as { id: string; profile_id: string | null }[]).find((d) => d.profile_id === session?.user.id) ?? doctors[0])?.id;
     if (!practitioner) return setProblem({ at: 'actions', text: 'Add the doctor under Practice settings first.' });
     const row: Record<string, unknown> = table === 'sick_notes'
       ? { patient_id: id, practitioner_id: practitioner, examined_at: new Date().toISOString(), basis: 'examination', fitness: 'unfit', from_date: todayIso(), to_date: todayIso() }
       : { patient_id: id, practitioner_id: practitioner };
-    const { data: created, error: e } = await supabase.from(table).insert(row).select('id').single();
+    const { data: created, error: e } = await backend.from(table).insert(row).select('id').single();
     if (e) return setProblem({ at: 'actions', text: errorText(e) });
     return (created as { id: string }).id;
   }
 
   async function unlink(name: string) {
     setProblem(null);
-    const { data: rows, error: e } = await supabase.rpc('unlink_account', { p_patient: id });
+    const { data: rows, error: e } = await backend.rpc('unlink_account', { p_patient: id });
     if (e) return setProblem({ at: 'account', text: errorText(e) });
     const sent = (rows as { forms: number; uploads: number }[])[0];
     setUnlinked(
@@ -130,7 +130,7 @@ export default function PatientDetail() {
   async function settle(payment: Payment, change: { status: 'paid'; provider: 'desk' } | { status: 'cancelled' }) {
     setProblem(null);
     // Only from the status on this screen: the card payment may have come in meanwhile.
-    const { data: rows, error: e } = await supabase.from('payment_requests').update(change).eq('id', payment.id).eq('status', payment.status).select('id');
+    const { data: rows, error: e } = await backend.from('payment_requests').update(change).eq('id', payment.id).eq('status', payment.status).select('id');
     if (e) setProblem({ at: payment.id, text: errorText(e) });
     else if (!rows.length) setProblem({ at: payment.id, text: 'This has changed. Look at the payment again: the patient may have paid or opened the card page.' });
     reload();

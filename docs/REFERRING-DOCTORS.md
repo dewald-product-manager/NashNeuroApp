@@ -12,13 +12,12 @@ only.
 **Not before this app runs in production.** Referrals name real patients, and until then the app is for made-up data
 only (README, Status).
 
-1. Apply the migration: `npx supabase db push`.
+1. The server from [SERVER.md](SERVER.md) is online and up to date.
 2. Make one secret of 32 or more random characters, for example with `openssl rand -hex 32`.
-3. In this project: `npx supabase secrets set WEBSITE_REFERRAL_SECRET=<the secret>`, then
-   `npx supabase functions deploy website-referral --no-verify-jwt`.
+3. Give it to this app's server: `npx wrangler secret put WEBSITE_REFERRAL_SECRET -c server/wrangler.jsonc`.
 4. On the website's Cloudflare Worker (`nashneurosurgery`, **Settings → Variables and Secrets**), add two entries with
    the type **Secret**:
-   - `APP_REFERRALS_URL`: `https://<project>.supabase.co/functions/v1/website-referral`
+   - `APP_REFERRALS_URL`: `https://app.nashneurospine.co.za/api/website-referral`
    - `APP_REFERRALS_SECRET`: the same secret
 5. Update the website's privacy notice to say that referring doctors' details are kept for feedback.
 6. Send one referral marked TEST. It appears under **Doctors to update**.

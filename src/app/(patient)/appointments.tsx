@@ -7,7 +7,7 @@ import { Screen } from '@/components/Screen';
 import { Body, Card, Empty, Heading, Loaded, Notice, Row } from '@/components/ui';
 import { errorText, must, useLoad } from '@/lib/data';
 import { formatDateTime } from '@/lib/format';
-import { supabase } from '@/lib/supabase';
+import { backend } from '@/lib/backend';
 
 type Appointment = {
   id: string; reference: string; starts_at: string; status: string; practice_message: string | null;
@@ -25,7 +25,7 @@ const STATUS = {
 
 async function loadAppointments() {
   const list = (await must(
-    supabase
+    backend
       .from('appointments')
       .select('id, reference, starts_at, status, practice_message, appointment_types(name)')
       .order('starts_at', { ascending: false })
@@ -54,7 +54,7 @@ export default function Appointments() {
   async function cancel(a: Appointment) {
     if (!(await confirm(`Cancel your booking on ${formatDateTime(a.starts_at)}?`))) return;
     setProblem(null);
-    const { error: cancelError } = await supabase.rpc('cancel_my_appointment', { p_id: a.id });
+    const { error: cancelError } = await backend.rpc('cancel_my_appointment', { p_id: a.id });
     if (cancelError) setProblem(errorText(cancelError));
     reload();
   }

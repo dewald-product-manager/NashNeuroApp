@@ -5,15 +5,15 @@ import { Body, Empty, Loaded, Row } from '@/components/ui';
 import { must, useLoad } from '@/lib/data';
 import { formatDate, formatDateOnly } from '@/lib/format';
 import { fullName, type PatientFile } from '@/lib/patient';
-import { supabase } from '@/lib/supabase';
+import { backend } from '@/lib/backend';
 
 type Draft = { id: string; created_at: string; created_by: string; patients: Pick<PatientFile, 'title' | 'first_names' | 'surname'> | null };
 type NoteDraft = Draft & { from_date: string; to_date: string };
 
 async function load() {
   const [notes, scripts] = (await Promise.all([
-    must(supabase.from('sick_notes').select('id, created_at, created_by, from_date, to_date, patients(title, first_names, surname)').eq('status', 'draft')),
-    must(supabase.from('prescriptions').select('id, created_at, created_by, patients(title, first_names, surname)').eq('status', 'draft')),
+    must(backend.from('sick_notes').select('id, created_at, created_by, from_date, to_date, patients(title, first_names, surname)').eq('status', 'draft')),
+    must(backend.from('prescriptions').select('id, created_at, created_by, patients(title, first_names, surname)').eq('status', 'draft')),
   ])) as unknown as [NoteDraft[], Draft[]];
   const drafts = [
     ...notes.map((n) => ({ ...n, pathname: '/issue-sick-note/[id]' as const, what: `Sick note, ${formatDateOnly(n.from_date)} to ${formatDateOnly(n.to_date)}` })),
@@ -23,7 +23,7 @@ async function load() {
   // created_by has no foreign key to profiles, so the names need their own query.
   const ids = [...new Set(drafts.map((d) => d.created_by))];
   const people = ids.length
-    ? ((await must(supabase.from('profiles').select('id, full_name').in('id', ids))) as { id: string; full_name: string | null }[])
+    ? ((await must(backend.from('profiles').select('id, full_name').in('id', ids))) as { id: string; full_name: string | null }[])
     : [];
   return drafts.map((d) => ({ ...d, by: people.find((p) => p.id === d.created_by)?.full_name }));
 }

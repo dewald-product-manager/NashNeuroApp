@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import './resolve.ts';
 import type { PrescriptionSnapshot, SickNoteSnapshot, Signature } from '../../src/lib/clinicalHtml';
 
-process.env.EXPO_PUBLIC_VERIFY_URL = 'https://check.example.com/';
+process.env.EXPO_PUBLIC_API_URL = 'https://app.example.com/';
 const { sickNoteHtml, prescriptionHtml } = await import('../../src/lib/clinicalHtml');
 const { isSignedPdf } = await import('../../src/lib/signedPdf');
 const { typedToIso, typeDate, toIsoDate, toIsoTime, todayIso } = await import('../../src/lib/format');
@@ -47,7 +47,7 @@ test('documents carry the reference, a fingerprint and a code to check them, and
   assert.match(html, /SN-0123456789/);
   assert.match(html, /fingerprint abcdef0123456789</);
   assert.match(html, /<svg/);
-  assert.match(html, /check\.example\.com/);
+  assert.match(html, /app\.example\.com\/check/);
   assert.doesNotMatch(html, /<b>Ash/);
 });
 

@@ -6,7 +6,7 @@ import { TextField } from '@/components/inputs';
 import { Body, Loaded, Notice } from '@/components/ui';
 import { errorText, must, useLoad } from '@/lib/data';
 import { formatDateTime } from '@/lib/format';
-import { supabase } from '@/lib/supabase';
+import { backend } from '@/lib/backend';
 import { colors, radius, spacing } from '@/theme';
 
 type Message = { id: string; body: string; from_practice: boolean; created_at: string };
@@ -14,11 +14,11 @@ type Thread = { id: string; subject: string; status: 'open' | 'closed'; patient_
 
 async function loadConversation(threadId: string) {
   const [thread, messages] = await Promise.all([
-    must(supabase.from('message_threads').select('id, subject, status, patient_id').eq('id', threadId).single()),
-    must(supabase.from('messages').select('id, body, from_practice, created_at').eq('thread_id', threadId).order('created_at')),
+    must(backend.from('message_threads').select('id, subject, status, patient_id').eq('id', threadId).single()),
+    must(backend.from('messages').select('id, body, from_practice, created_at').eq('thread_id', threadId).order('created_at')),
   ]);
   // Reading the thread marks the other side's messages as read.
-  await supabase.rpc('mark_thread_read', { p_thread: threadId });
+  await backend.rpc('mark_thread_read', { p_thread: threadId });
   return { thread: thread as Thread, messages: messages as Message[] };
 }
 
@@ -33,7 +33,7 @@ export function Conversation({ threadId, side }: { threadId: string; side: 'pati
     if (!draft.trim()) return;
     setBusy(true);
     setProblem(null);
-    const { error: sendError } = await supabase.from('messages').insert({ thread_id: threadId, body: draft.trim() });
+    const { error: sendError } = await backend.from('messages').insert({ thread_id: threadId, body: draft.trim() });
     setBusy(false);
     if (sendError) return setProblem(errorText(sendError));
     setDraft('');
@@ -43,7 +43,7 @@ export function Conversation({ threadId, side }: { threadId: string; side: 'pati
   async function setStatus(status: Thread['status']) {
     setBusy(true);
     setProblem(null);
-    const { data: rows, error: e } = await supabase.from('message_threads').update({ status }).eq('id', threadId).select('id');
+    const { data: rows, error: e } = await backend.from('message_threads').update({ status }).eq('id', threadId).select('id');
     setBusy(false);
     if (e) return setProblem(errorText(e));
     if (!rows.length) return setProblem('This has changed. Go back and open the conversation again.');

@@ -1,14 +1,14 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useIsFocused } from 'expo-router';
 
-import { errorText } from './errorText';
+import { authenticatorErrorText, errorText } from './errorText';
 
-export { errorText };
+export { authenticatorErrorText, errorText };
 
 type Result = { data: unknown; error: { message: string; code?: string } | null };
 
 /**
- * Unwraps a Supabase response: the data, or an Error carrying the server's message.
+ * Unwraps the backend's answer: the data, or an Error carrying the server's message.
  * The caller states the row type it selected (the client is not generated from the schema).
  */
 export async function must(query: PromiseLike<Result>): Promise<unknown> {
@@ -16,6 +16,10 @@ export async function must(query: PromiseLike<Result>): Promise<unknown> {
   if (error) throw Object.assign(new Error(error.message), { code: error.code });
   return data;
 }
+
+/** How many rows there are. A count that failed must not look like "nothing waiting", so that is an error too. */
+export const countOf = (query: PromiseLike<{ count: number | null; error: Result['error'] }>) =>
+  must(query.then((r) => ({ data: r.count ?? 0, error: r.error }))) as Promise<number>;
 
 /**
  * Loads data when the screen comes into view (and again whenever key changes),

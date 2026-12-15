@@ -14,7 +14,7 @@ _14 December 2026. The actionable summary of [the research report](../reports/Na
 | # | Decision | Recommendation | Why |
 |---|---|---|---|
 | D1 | **Framework** | **Keep Expo** (SDK 58, React Native 0.88, TypeScript) | Fits the team's TypeScript skills; one codebase covers Android phones, tablets, iOS later and the web. The needed security modules exist. Startup was the fastest of the frameworks compared in the only 2026 benchmark. Wrapped websites (PWA, TWA or Capacitor) can't protect patient data on the device. |
-| D2 | **Where patient data lives** | **South Africa.** Production runs on **self-hosted Supabase in AWS Cape Town**, with a named operations owner or partner. Development uses managed Supabase with **made-up data only**. | Sending health or children's data to a country without adequate protection may need the Regulator's **prior authorisation** (POPIA s57). The Regulator hasn't yet published its cross-border guidance. Managed Supabase has no African region, and a project's region can never change, so development data must never become production data. **Fallback:** AWS-native (Cognito + RDS + S3 in Cape Town). |
+| D2 | **Where patient data lives** | **South Africa.** Postgres and file storage in **Azure South Africa North (Johannesburg)**, behind our own server on **Cloudflare Workers** (chosen 15 December 2026, in place of Supabase; [SERVER.md](SERVER.md)). Development runs on the developer's computer with **made-up data only**. | Sending health or children's data to a country without adequate protection may need the Regulator's **prior authorisation** (POPIA s57), and the Regulator hasn't yet published its cross-border guidance. Cloudflare's own database and file storage have no African region, so the data sits with Azure. Requests still pass through Cloudflare, which needs an operator agreement and the adviser's view on s72. Plain Postgres can move to any other host. |
 | D3 | **GoodX** | **Build in the app now, integrate later.** Booking, payment requests, sick notes and scripts live in the app's own database; reception marks forms "filed in GoodX" and attaches the PDFs by hand until a partner API exists. Each patient file has a `goodx_reference` for matching. | GoodX has no public API, FHIR/HL7 interface or webhooks; integration needs a partner agreement. National Health Act s17(2) makes any unauthorised link between systems an offence, so document the authorisation. |
 | D4 | **What the app leads with** | Spine-specific intake (the website's forms), outcome scores (once licensed), scan uploads, secure messaging, document exchange, pre-op and post-op education | No South African product offers these. |
 | D5 | **Forms** | Move the website's schemas (`shared/*.js`) into `packages/forms`, shared by the website and the app. The **server** makes the official PDF with a SHA-256 receipt, and every submission records its form version. | One set of rules in two places means the website and the app never drift apart. |
@@ -25,7 +25,7 @@ _14 December 2026. The actionable summary of [the research report](../reports/Na
 | D10 | **Accounts and ages** ⚖ | Under 12: a parent-managed proxy. 12–17: the teenager's own account; a parent sees it only with the teenager's recorded authorisation. Proxy access ends at 18. Staff verify guardianship. | POPIA s34–35; HPCSA Booklet 9 gives 12-year-olds and older access to their own records. |
 | D11 | **Over-the-air updates** | Only with code signing (Expo Production plan, Play phase). Until then: new APKs plus a minimum-version gate. | Unsigned updates would let anyone who takes over the Expo account push code to every patient's phone. |
 | D12 | **Marketing** | **None at launch.** Reminders are service messages only. | Marketing needs opt-in consent (POPIA s69; opt-out no longer counts since April 2025) and, since April 2026, registration under the Consumer Protection Act. |
-| D13 | **Email** | **Resend**, as Supabase's mail server, on the website's verified domain `send.nashneurospine.co.za` with its own key (chosen 15 December 2026; [EMAIL.md](EMAIL.md)). Only codes and security notices; never health details. | Supabase's own email is for testing only (2 an hour). The practice already uses Resend. It stores emails in the US for 30 days, so it needs an operator agreement, and its free plan's 100 emails a day are shared with the website's forms. |
+| D13 | **Email** | **Resend**, called by our server, on the website's verified domain `send.nashneurospine.co.za` with its own key (chosen 15 December 2026; [EMAIL.md](EMAIL.md)). Only codes and security notices; never health details. | The practice already uses Resend. It stores emails in the US for 30 days, so it needs an operator agreement, and its free plan's 100 emails a day are shared with the website's forms. |
 
 ## 2. Roadmap
 
@@ -97,11 +97,11 @@ Timings are estimates for a one- or two-person team. **Real patient data waits f
 - [ ] **Storage:**
   - Private buckets, keyed to each patient's path.
   - Uploads land in a **quarantine bucket** until an external virus scanner (ClamAV) passes them.
-  - Signed links last **60–300 seconds** and are never logged.
+  - [x] No links at all: the server sends a file only to a signed-in person whom the database allows it.
 - [ ] **Sign-in:**
-  - [x] Email and password, with an 8-digit emailed code to create an account or choose a new password (D13). Still to do: connect Resend, and a CAPTCHA on sign-up.
+  - [x] Email and password, with an 8-digit emailed code to create an account or choose a new password (D13). Still to do: connect Resend, and a robot check on sign-up.
   - **Authenticator-app MFA enforced in the database (`aal2`)** for staff.
-  - Leaked-password check and session limits (Supabase Pro).
+  - [x] Session limits: staff 3 days without use and 14 in total, patients 30 and 90. Still to do: a leaked-password check.
 - [ ] **Fingerprint/PIN lock tied to a keystore key.** Today it is screen-level only.
 - [ ] **Onboarding records:** a versioned privacy notice (POPIA s18), telehealth consent (Booklet 10) and an unticked opt-in for practice news, with the version each patient acknowledged.
 - [ ] **Adaptive shell:** window classes; bottom tabs on phones, a navigation rail on tablets (§5).
@@ -141,7 +141,7 @@ Timings are estimates for a one- or two-person team. **Real patient data waits f
   - documents from the practice, with a **clinician hold on sensitive results** (PAIA s61);
   - documents and scans from patients;
   - files viewed from the app's private cache, deleted after viewing and at sign-out.
-- [x] **Sick notes and scripts issued in the app** (D6). The public check page is built (`verify/`); it still has to go online ([SIGNING.md](SIGNING.md)).
+- [x] **Sick notes and scripts issued in the app** (D6). The public check page is built (`server/public/check/`); it goes online with the server ([SERVER.md](SERVER.md)).
 - [ ] **Push notifications with no health details** (local reminder notifications already use generic text only):
   - Examples: "You have a new message from the practice", "a form is due".
   - Details load in the app after unlock.
@@ -176,11 +176,11 @@ Timings are estimates for a one- or two-person team. **Real patient data waits f
 ### Phase 5: iOS and integration (months 9–12+)
 
 - [ ] **Apple Developer Program as an organization** (US$99 a year; D-U-N-S and a website on the practice's domain).
-- [ ] **iOS build:** iPad layouts and app-switcher protection.
+- [ ] **iOS build:** prepared (app-switcher protection, the lock over open documents, Photos, A4 printing). Still to do: try it on a real iPad ([IPAD.md](IPAD.md)).
 - [ ] **TestFlight, then the App Store** (Unlisted is an option).
 - [ ] **Until iOS ships:** iPhone patients can use a home-screen web app.
 - [ ] **GoodX partner API**, if granted (D3).
-- [ ] **Accredited AES** for sick notes and scripts (D6): the doctor can already sign the PDF with the provider and add it in the app ([SIGNING.md](SIGNING.md)). Next, once there is an account: do it through the provider's API in an Edge Function.
+- [ ] **Accredited AES** for sick notes and scripts (D6): the doctor can already sign the PDF with the provider and add it in the app ([SIGNING.md](SIGNING.md)). Next, once there is an account: do it through the provider's API on the server.
 
 ## 3. Security baseline (target: OWASP MASVS L2 + privacy)
 
@@ -189,14 +189,14 @@ Timings are estimates for a one- or two-person team. **Real patient data waits f
 | Storage | Session in the keystore, never AsyncStorage | ✅ |
 | Storage | No cloud backup and no device-to-device transfer ([plugins/withNoBackup.js](../plugins/withNoBackup.js)) | ✅ |
 | Storage | Offline cache encrypted (SQLCipher; **check at startup that encryption is really on**); documents deleted after viewing and at sign-out | Phases 2–3 |
-| Auth | PKCE sign-in; a failed sign-in never says whether an email is registered | ✅ |
+| Auth | Our own sign-in: hashed session tokens, scrypt passwords, codes bound to the device that asked; a failed sign-in never says whether an email is registered | ✅ |
 | Auth | Staff MFA enforced by row-level security (`aal2`); leaked-password check; session limits | Phase 1 |
 | Auth | Fingerprint/PIN lock tied to a keystore key; re-authenticate before sensitive actions | Screen-level ✅ / key-bound Phase 1 |
 | Platform | Screenshots and recordings blocked; recent-apps preview blanked | ✅ |
 | Platform | Release manifest: internet, biometrics, vibrate only; SMS, accessibility, overlay, storage and install-packages permissions blocked | ✅ |
 | Network | HTTPS only (cleartext off). Certificate pinning only once there is a custom API domain | ✅ / later |
 | Backend | Row-level security on every table; pgTAP tests for every role; Security Advisor clean; no secret key in the app | Phase 1 |
-| Backend | Append-only audit log; no hard delete; short-lived signed links; quarantine plus scan | Phase 1 |
+| Backend | Append-only audit log; no hard delete; no links to files; quarantine plus scan | Phase 1 |
 | Resilience | Play Integrity verified on the server | Phase 3 |
 | Privacy | No health details in push or SMS; no analytics that see patient data; no marketing (D12) | Phase 2 onward |
 | Process | MobSF on every release; dependency audit; penetration test; breach runbook (eServices portal, POPIA s22) | Phases 2–3 |
@@ -279,8 +279,8 @@ South Africa's most common tablet is **601 dp** wide in portrait, so test right 
 | Google Play organization account | US$25 once |
 | Apple Developer Program (Phase 5) | US$99 a year |
 | Expo: Free → Starter (US$19 a month) → Production (US$199 a month, for signed over-the-air updates) | US$0–199 a month |
-| Development backend (managed Supabase Pro, made-up data only) | US$25 a month |
-| Production backend (self-hosted in South Africa) | ~US$80–250 a month plus operations |
+| Development backend (on the developer's computer) | Free |
+| Production backend: Cloudflare Workers, Azure Postgres and file storage in Johannesburg ([SERVER.md](SERVER.md)) | ~US$27 a month |
 | Kiosk MDM | free (ManageEngine, up to 25 devices) to ~US$30 per device per year (Knox) |
 | Resend: Free (100 emails a day, shared with the website) → Pro (no daily limit) | US$0–20 a month |
 | SMS (local aggregator, compared with Twilio at US$0.1355) | ~R0.22 a message |
@@ -299,7 +299,7 @@ South Africa's most common tablet is **601 dp** wide in portrait, so test right 
 
 ## 9. Open questions for the practice
 
-1. Is self-hosting in AWS Cape Town acceptable, and who runs it: in-house or a managed partner (D2)?
+1. Who looks after the Azure and Cloudflare accounts, updates and restores: in-house or a partner (D2)?
 2. Which forms come first: the website's pre-consultation form only, or a surgical consent form too?
 3. Who reviews submissions, links accounts and answers messages, and in what hours?
 4. Does GoodX issue the practice's sick notes and scripts today, and with what signature (D6)?

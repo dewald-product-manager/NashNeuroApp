@@ -7,7 +7,7 @@ import { Body, Card, Empty, Loaded, Notice, Row } from '@/components/ui';
 import { errorText, must, useLoad } from '@/lib/data';
 import { CATEGORY_LABELS, openStoredFile, type DocumentCategory } from '@/lib/files';
 import { formatDateTime } from '@/lib/format';
-import { supabase } from '@/lib/supabase';
+import { backend } from '@/lib/backend';
 import { useAuth } from '@/providers/AuthProvider';
 
 type Doc = {
@@ -19,7 +19,7 @@ const nameOf = (d: Doc) => (d.patients ? [d.patients.first_names, d.patients.sur
 
 const load = async () =>
   (await must(
-    supabase
+    backend
       .from('documents')
       .select('id, patient_id, title, category, storage_path, mime_type, size_bytes, created_at, patients(first_names, surname)')
       .eq('status', 'quarantine')
@@ -37,7 +37,7 @@ export default function Uploads() {
 
   async function decide(doc: Doc, status: 'available' | 'rejected') {
     setProblem(null);
-    const { data: rows, error: e } = await supabase
+    const { data: rows, error: e } = await backend
       .from('documents')
       .update({ status, released_by: session?.user.id, released_at: new Date().toISOString() })
       .eq('id', doc.id)
@@ -51,8 +51,10 @@ export default function Uploads() {
   async function open(doc: Doc) {
     setProblem(null);
     try {
-      if (doc.patient_id) await supabase.rpc('log_patient_view', { p_patient: doc.patient_id, p_what: 'document' });
-      await openStoredFile(doc.storage_path, doc.mime_type, doc.title);
+      await openStoredFile(doc.storage_path, doc.mime_type, doc.title, async () => {
+        // Not noted in the patient's access log: not opened.
+        if (doc.patient_id) await must(backend.rpc('log_patient_view', { p_patient: doc.patient_id, p_what: 'document' }));
+      });
     } catch (e) {
       setProblem({ id: doc.id, text: errorText(e) });
     }

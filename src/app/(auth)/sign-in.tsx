@@ -1,12 +1,12 @@
 import { useState } from 'react';
-import { Image, StyleSheet, Text, TextInput, View } from 'react-native';
+import { Image, Platform, StyleSheet, Text, TextInput, View } from 'react-native';
 import { router } from 'expo-router';
 
 import { Button } from '@/components/Button';
 import { CodeStep } from '@/components/CodeStep';
 import { Screen } from '@/components/Screen';
 import { errorText } from '@/lib/data';
-import { supabase } from '@/lib/supabase';
+import { backend, type BackendError } from '@/lib/backend';
 import { colors, minTouchTarget, radius, spacing } from '@/theme';
 
 export default function SignIn() {
@@ -16,17 +16,15 @@ export default function SignIn() {
   const [error, setError] = useState<string | null>(null);
   // The password was right, but the email address was never confirmed.
   const [unconfirmed, setUnconfirmed] = useState(false);
+  const [notSent, setNotSent] = useState<BackendError | null>(null);
 
   async function onSignIn() {
     setBusy(true);
     setError(null);
-    const { error: signInError } = await supabase.auth.signInWithPassword({
-      email: email.trim(),
-      password,
-    });
+    const { error: signInError } = await backend.auth.signIn(email.trim(), password);
     if (signInError?.code === 'email_not_confirmed') {
       // The server says this only after a correct password, so it tells a stranger nothing.
-      await supabase.auth.resend({ type: 'signup', email: email.trim() });
+      setNotSent((await backend.auth.sendCodeAgain(email.trim())).error);
       setUnconfirmed(true);
     } else if (signInError?.code === 'invalid_credentials') {
       // One message for every wrong sign-in, so the screen never reveals whether an email is registered.
@@ -38,7 +36,7 @@ export default function SignIn() {
   }
 
   if (unconfirmed) {
-    return <CodeStep title="Confirm your email" kind="email" email={email.trim()} onBack={() => setUnconfirmed(false)} />;
+    return <CodeStep title="Confirm your email" kind="email" email={email.trim()} notSent={notSent} onBack={() => setUnconfirmed(false)} />;
   }
 
   return (
@@ -62,6 +60,7 @@ export default function SignIn() {
         </Text>
         <TextInput
           accessibilityLabelledBy="emailLabel"
+          accessibilityLabel={Platform.OS === 'ios' ? 'Email' : undefined}
           style={styles.input}
           value={email}
           onChangeText={setEmail}
@@ -78,6 +77,7 @@ export default function SignIn() {
         </Text>
         <TextInput
           accessibilityLabelledBy="passwordLabel"
+          accessibilityLabel={Platform.OS === 'ios' ? 'Password' : undefined}
           style={styles.input}
           value={password}
           onChangeText={setPassword}

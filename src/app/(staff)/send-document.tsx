@@ -9,7 +9,7 @@ import { Body, Chips, Heading, Loaded, Notice, Row } from '@/components/ui';
 import { errorText, must, useLoad } from '@/lib/data';
 import { CATEGORY_LABELS, pickFiles, uploadDocument, type DocumentCategory, type PickedFile } from '@/lib/files';
 import { fullName, type PatientFile } from '@/lib/patient';
-import { supabase } from '@/lib/supabase';
+import { backend } from '@/lib/backend';
 import { useAuth } from '@/providers/AuthProvider';
 
 const CATEGORIES: DocumentCategory[] = ['report', 'letter', 'result', 'imaging', 'referral', 'sick_note', 'prescription', 'invoice', 'education', 'other'];
@@ -18,7 +18,7 @@ export default function SendDocument() {
   const params = useLocalSearchParams<{ patient: string; category?: string; title?: string }>();
   const { session } = useAuth();
   const { data: patient, loading, error } = useLoad(
-    async () => (await must(supabase.from('patients').select('title, first_names, surname, user_id').eq('id', params.patient).single())) as PatientFile,
+    async () => (await must(backend.from('patients').select('title, first_names, surname, user_id').eq('id', params.patient).single())) as PatientFile,
     params.patient,
   );
   const [category, setCategory] = useState<DocumentCategory | null>((params.category as DocumentCategory) ?? null);

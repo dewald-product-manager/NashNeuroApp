@@ -8,7 +8,7 @@ import { Screen } from '@/components/Screen';
 import { Body, Notice } from '@/components/ui';
 import { checkField, tidyField } from '@/forms/field-rules';
 import { errorText } from '@/lib/data';
-import { supabase } from '@/lib/supabase';
+import { backend } from '@/lib/backend';
 
 /** Sends a code; once it is accepted, the app asks for a new password (new-password.tsx). */
 export default function ForgotPassword() {
@@ -17,6 +17,7 @@ export default function ForgotPassword() {
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
   const [sentTo, setSentTo] = useState<string | null>(null);
+  const [lastSent, setLastSent] = useState<string | null>(null);
 
   async function send() {
     const address = tidyField('email', email);
@@ -25,10 +26,13 @@ export default function ForgotPassword() {
     if (wrong) return;
     setBusy(true);
     setProblem(null);
-    const { error } = await supabase.auth.resetPasswordForEmail(address);
+    const { error } = await backend.auth.forgotPassword(address);
     setBusy(false);
-    // The server limits emails only for addresses that exist, so saying so would reveal who has an account.
-    if (error && error.code !== 'over_email_send_rate_limit') return setProblem(errorText(error));
+    // The answer is the same whether or not the address has an account.
+    // Asked again too soon: the code sent a moment ago still works, so go on to where it is typed.
+    const tooSoon = error?.code === 'over_email_send_rate_limit' && address === lastSent;
+    if (error && !tooSoon) return setProblem(errorText(error));
+    setLastSent(address);
     setSentTo(address);
   }
 

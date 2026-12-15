@@ -10,7 +10,7 @@ import { errorText, must, useLoad } from '@/lib/data';
 import { CATEGORY_LABELS, openStoredFile, type DocumentCategory } from '@/lib/files';
 import { formatDateTime } from '@/lib/format';
 import { fullName, type PatientFile } from '@/lib/patient';
-import { supabase } from '@/lib/supabase';
+import { backend } from '@/lib/backend';
 import { useAuth } from '@/providers/AuthProvider';
 
 type Doc = {
@@ -23,14 +23,14 @@ type Doc = {
 async function load(id: string) {
   const [doc, notes, scripts] = await Promise.all([
     must(
-      supabase
+      backend
         .from('documents')
         .select('id, patient_id, title, category, direction, status, clinician_hold, storage_path, mime_type, created_at, voided_at, void_reason, patients(title, first_names, surname)')
         .eq('id', id)
         .single(),
     ),
-    must(supabase.from('sick_notes').select('id, serial').eq('signed_document_id', id)),
-    must(supabase.from('prescriptions').select('id, serial').eq('signed_document_id', id)),
+    must(backend.from('sick_notes').select('id, serial').eq('signed_document_id', id)),
+    must(backend.from('prescriptions').select('id, serial').eq('signed_document_id', id)),
   ]);
   const note = (notes as { id: string; serial: string }[])[0];
   const script = (scripts as { id: string; serial: string }[])[0];
@@ -65,8 +65,10 @@ export default function DocumentDetail() {
     if (!doc) return;
     setProblem(null);
     try {
-      if (doc.patient_id) await supabase.rpc('log_patient_view', { p_patient: doc.patient_id, p_what: 'document' });
-      await openStoredFile(doc.storage_path, doc.mime_type, doc.title);
+      await openStoredFile(doc.storage_path, doc.mime_type, doc.title, async () => {
+        // Not noted in the patient's access log: not opened.
+        if (doc.patient_id) await must(backend.rpc('log_patient_view', { p_patient: doc.patient_id, p_what: 'document' }));
+      });
     } catch (e) {
       setProblem(errorText(e));
     }
@@ -76,13 +78,13 @@ export default function DocumentDetail() {
     if (!doc) return;
     setProblem(null);
     // Only from the state on this screen: a colleague may have decided something else meanwhile.
-    const { data: rows, error: e } = await supabase
+    const { data: rows, error: e } = await backend
       .from('documents')
       .update(values)
       .eq('id', id)
       .eq('status', doc.status)
       .eq('clinician_hold', doc.clinician_hold)
-      .is('voided_at', null)
+      .isNull('voided_at')
       .select('id');
     if (e) return setProblem(errorText(e));
     if (!rows.length) setProblem('This has changed. Check the document again.');

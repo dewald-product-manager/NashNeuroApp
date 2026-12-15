@@ -1,7 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { AppState } from 'react-native';
 import { useIsFocused } from 'expo-router';
-import { FunctionsFetchError, FunctionsHttpError } from '@supabase/supabase-js';
 import * as WebBrowser from 'expo-web-browser';
 
 import { Button } from '@/components/Button';
@@ -9,7 +8,8 @@ import { Screen } from '@/components/Screen';
 import { Body, Card, Empty, Heading, Loaded, Notice, Row } from '@/components/ui';
 import { errorText, must, useLoad } from '@/lib/data';
 import { formatDate, formatRand } from '@/lib/format';
-import { supabase } from '@/lib/supabase';
+import { backend } from '@/lib/backend';
+import { documentOpens } from '@/lib/files';
 
 type PaymentRequest = {
   id: string; reference: string; description: string; amount_cents: number; status: string;
@@ -18,7 +18,7 @@ type PaymentRequest = {
 
 const loadPayments = async () =>
   (await must(
-    supabase
+    backend
       .from('payment_requests')
       .select('id, reference, description, amount_cents, status, due_at, paid_at, created_at')
       .order('created_at', { ascending: false }),
@@ -26,11 +26,9 @@ const loadPayments = async () =>
 
 /** The payment provider's page for one request. The server's own words are kept when it refuses. */
 async function startPayment(id: string): Promise<string> {
-  const { data, error } = await supabase.functions.invoke('payments-checkout', { body: { payment_request_id: id } });
-  if (error instanceof FunctionsFetchError) throw error.context;
-  const refusal = error instanceof FunctionsHttpError ? await error.context.json().catch(() => null) : null;
-  if (error || !data?.checkout_url) throw new Error(refusal?.error ?? 'The payment could not be started. Please try again later.');
-  return data.checkout_url;
+  const { url, error } = await backend.startPayment(id);
+  if (error || !url) throw error ?? new Error('The payment could not be started. Please try again later.');
+  return url;
 }
 
 export default function Payments() {
@@ -67,7 +65,9 @@ export default function Payments() {
     setProblem(null);
     try {
       // The server starts the payment; card details are typed on the payment provider's own page.
-      await WebBrowser.openBrowserAsync(await startPayment(p.id));
+      const page = await startPayment(p.id);
+      documentOpens();
+      await WebBrowser.openBrowserAsync(page);
     } catch (e) {
       setProblem(errorText(e));
     } finally {

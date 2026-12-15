@@ -6,12 +6,12 @@ import { Screen } from '@/components/Screen';
 import { Body, Notice } from '@/components/ui';
 import { passwordProblem } from '@/lib/accountRules';
 import { errorText } from '@/lib/data';
-import { supabase } from '@/lib/supabase';
+import { backend } from '@/lib/backend';
 import { useAuth } from '@/providers/AuthProvider';
 
 /** The last step of "forgot your password": the emailed code has signed the person in. */
 export default function NewPassword() {
-  const { passwordChosen, signOut } = useAuth();
+  const { signOut } = useAuth();
   const [password, setPassword] = useState('');
   const [invalid, setInvalid] = useState('');
   const [busy, setBusy] = useState(false);
@@ -23,14 +23,12 @@ export default function NewPassword() {
     if (wrong) return;
     setBusy(true);
     setProblem(null);
-    const { error } = await supabase.auth.updateUser({ password });
+    const { error } = await backend.auth.choosePassword(password);
+    // When it worked, the navigation guards move on.
     if (error) {
       setBusy(false);
-      return setProblem(errorText(error));
+      setProblem(errorText(error));
     }
-    // Whoever else was signed in with the old password is signed out.
-    await supabase.auth.signOut({ scope: 'others' });
-    passwordChosen();
   }
 
   return (

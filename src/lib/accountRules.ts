@@ -1,4 +1,4 @@
-// The same values are set on the server in supabase/config.jsonc; tests/email checks they agree.
+// The server has the same values (server/src/emails.ts and auth.ts); tests/email checks they agree.
 
 /** Digits in the code sent by email. */
 export const CODE_LENGTH = 8;
@@ -24,20 +24,18 @@ export function accountErrorText(code: string | undefined): string | null {
     case 'over_email_send_rate_limit':
       return 'Too many codes were asked for. Wait a few minutes, then try again.';
     case 'over_request_rate_limit':
-      return 'Too many tries. Wait five minutes, then try again.';
+      return 'Too many tries. Wait a quarter of an hour, then try again.';
     case 'weak_password':
       return `That password is too easy to guess. ${PASSWORD_HELP}`;
     case 'same_password':
       return 'That is already your password. Choose a different one.';
     case 'email_address_invalid':
       return 'That email address does not work. Check the spelling.';
-    case 'signup_disabled':
-    case 'email_provider_disabled':
-      return 'New accounts are closed at the moment. Please phone the practice.';
+    case 'recovery_needed':
+      return 'This took too long. Choose “Cancel and sign out”, then “Forgot your password?” for a new code.';
     case 'insufficient_aal':
       return 'This account has an authenticator app, and its code is needed first. Sign out, sign in again, or ask the practice for help.';
     // The mail service refused or is not connected (docs/EMAIL.md).
-    case 'email_address_not_authorized':
     case 'unexpected_failure':
       return 'The email could not be sent. Please try again later, or phone the practice.';
     default:

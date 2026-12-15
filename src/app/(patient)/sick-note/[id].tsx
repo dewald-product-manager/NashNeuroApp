@@ -8,14 +8,14 @@ import { Loaded, Notice } from '@/components/ui';
 import { openAsPdf, SIGNATURE_COLUMNS, sickNoteHtml, type Signature, type SickNoteSnapshot } from '@/lib/clinicalDocs';
 import { errorText, must, useLoad } from '@/lib/data';
 import { openStoredFile } from '@/lib/files';
-import { supabase } from '@/lib/supabase';
+import { backend } from '@/lib/backend';
 
 type Row = Signature & { snapshot: SickNoteSnapshot; documents: { storage_path: string } | null };
 
 export default function SickNote() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const { data, loading, error } = useLoad(
-    async () => (await must(supabase.from('sick_notes').select(`snapshot, ${SIGNATURE_COLUMNS}, documents(storage_path)`).eq('id', id).single())) as unknown as Row,
+    async () => (await must(backend.from('sick_notes').select(`snapshot, ${SIGNATURE_COLUMNS}, documents(storage_path)`).eq('id', id).single())) as unknown as Row,
     id,
   );
   const [problem, setProblem] = useState<string | null>(null);

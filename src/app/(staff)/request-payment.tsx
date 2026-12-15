@@ -9,12 +9,12 @@ import { Body, Heading, Loaded, Notice } from '@/components/ui';
 import { errorText, must, useLoad } from '@/lib/data';
 import { formatRand, typedToIso } from '@/lib/format';
 import { fullName, type PatientFile } from '@/lib/patient';
-import { supabase } from '@/lib/supabase';
+import { backend } from '@/lib/backend';
 
 export default function RequestPayment() {
   const { patient } = useLocalSearchParams<{ patient: string }>();
   const { data: name, loading, error } = useLoad(async () =>
-    fullName((await must(supabase.from('patients').select('title, first_names, surname').eq('id', patient).single())) as PatientFile),
+    fullName((await must(backend.from('patients').select('title, first_names, surname').eq('id', patient).single())) as PatientFile),
   );
   const [description, setDescription] = useState('');
   const [amount, setAmount] = useState('');
@@ -35,7 +35,7 @@ export default function RequestPayment() {
 
   async function send() {
     setProblem(null);
-    const failed = await must(supabase.from('payment_requests').insert({
+    const failed = await must(backend.from('payment_requests').insert({
       patient_id: patient, description: description.trim(), amount_cents: cents,
       due_at: dueIso ? new Date(`${dueIso}T17:00:00+02:00`).toISOString() : null,
     })).then(() => null, errorText);

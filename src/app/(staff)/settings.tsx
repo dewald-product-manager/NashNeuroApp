@@ -10,7 +10,7 @@ import { Body, Card, Chips, Heading, Label, Loaded, Notice, Row } from '@/compon
 import { checkField, tidyField } from '@/forms/field-rules';
 import { errorText, must, useLoad } from '@/lib/data';
 import { addDays, formatDateTime, typedToIso } from '@/lib/format';
-import { supabase } from '@/lib/supabase';
+import { backend } from '@/lib/backend';
 import { useAuth, type Role } from '@/providers/AuthProvider';
 import { spacing } from '@/theme';
 
@@ -25,12 +25,12 @@ type Person = { id: string; full_name: string | null; role: Role };
 
 async function load() {
   const [hours, blocks, practitioners, practice, settings, people] = await Promise.all([
-    must(supabase.from('availability').select('id, weekday, start_time, end_time, active').order('weekday').order('start_time')),
-    must(supabase.from('availability_blocks').select('id, starts_at, ends_at, reason').gte('ends_at', new Date().toISOString()).order('starts_at')),
-    must(supabase.from('practitioners').select('*').order('full_name')),
-    must(supabase.from('practice').select('name, practice_number, address, phone, email').single()),
-    must(supabase.from('app_settings').select('require_staff_mfa, sick_note_signing, aes_provider, min_app_version, download_url').single()),
-    must(supabase.from('profiles').select('id, full_name, role').neq('role', 'patient').order('full_name')),
+    must(backend.from('availability').select('id, weekday, start_time, end_time, active').order('weekday').order('start_time')),
+    must(backend.from('availability_blocks').select('id, starts_at, ends_at, reason').gte('ends_at', new Date().toISOString()).order('starts_at')),
+    must(backend.from('practitioners').select('*').order('full_name')),
+    must(backend.from('practice').select('name, practice_number, address, phone, email').single()),
+    must(backend.from('app_settings').select('require_staff_mfa, sick_note_signing, aes_provider, min_app_version, download_url').single()),
+    must(backend.from('profiles').select('id, full_name, role').neq('role', 'patient').order('full_name')),
   ]);
   return {
     hours: hours as Hours[], blocks: blocks as Block[], practitioners: practitioners as Practitioner[],
@@ -80,9 +80,9 @@ function HoursEditor({ hours, onChange }: { hours: Hours[]; onChange: () => void
     const to = typedToTime(end);
     if (!from || !to) return refuse('Write each time as HH:MM, from 00:00 to 23:59.');
     if (to <= from) return refuse('The end must be after the start.');
-    void save(supabase.from('availability').insert({ weekday: Number(day), start_time: from, end_time: to }).select('id'));
+    void save(backend.from('availability').insert({ weekday: Number(day), start_time: from, end_time: to }).select('id'));
   }
-  const toggle = (h: Hours) => save(supabase.from('availability').update({ active: !h.active }).eq('id', h.id).eq('active', h.active).select('id'));
+  const toggle = (h: Hours) => save(backend.from('availability').update({ active: !h.active }).eq('id', h.id).eq('active', h.active).select('id'));
   return (
     <Card>
       <Heading>Consulting hours</Heading>
@@ -111,7 +111,7 @@ function ClosedDays({ blocks, onChange }: { blocks: Block[]; onChange: () => voi
     const last = typedToIso(to.trim() || from);
     if (!first || !last) return refuse('Write the first and last closed day as DD / MM / YYYY.');
     if (last < first) return refuse('The last day must not be before the first day.');
-    const saved = await save(supabase.from('availability_blocks').insert({
+    const saved = await save(backend.from('availability_blocks').insert({
       starts_at: new Date(`${first}T00:00:00+02:00`).toISOString(),
       ends_at: new Date(`${addDays(last, 1)}T00:00:00+02:00`).toISOString(),
       reason: reason.trim() || null,
@@ -121,7 +121,7 @@ function ClosedDays({ blocks, onChange }: { blocks: Block[]; onChange: () => voi
     setTo('');
     setReason('');
   }
-  const remove = (id: string) => save(supabase.from('availability_blocks').delete().eq('id', id).select('id'));
+  const remove = (id: string) => save(backend.from('availability_blocks').delete().eq('id', id).select('id'));
   return (
     <Card>
       <Heading>Closed days</Heading>
@@ -169,8 +169,8 @@ function PractitionerEditor({ existing, doctors, onSaved }: { existing: Practiti
     };
     void save(
       existing
-        ? supabase.from('practitioners').update(row).eq('id', existing.id).select('id')
-        : supabase.from('practitioners').insert(row).select('id'),
+        ? backend.from('practitioners').update(row).eq('id', existing.id).select('id')
+        : backend.from('practitioners').insert(row).select('id'),
     );
   }
   return (
@@ -196,7 +196,7 @@ function PracticeDetails({ data, onChange }: { data: Data; onChange: () => void 
   const [practice, setPractice] = useState<Practice>(data.practice);
   function submit() {
     if (!practice.name.trim()) return refuse('Fill in the name of the practice.');
-    void save(supabase.from('practice').update(practice).eq('id', true).select('id'));
+    void save(backend.from('practice').update(practice).eq('id', true).select('id'));
   }
   return (
     <Card>
@@ -246,7 +246,7 @@ const PROVIDERS = ['LAWtrust (Altron Security)', 'TrustFactory', 'Impression Sig
 
 function Signing({ settings, onChange }: { settings: AppSettings; onChange: () => void }) {
   const { save, said } = useSave(onChange);
-  const change = (next: Partial<AppSettings>) => save(supabase.from('app_settings').update(next).eq('id', true).select('id'));
+  const change = (next: Partial<AppSettings>) => save(backend.from('app_settings').update(next).eq('id', true).select('id'));
   return (
     <Card>
       <Heading>Signing sick notes and prescriptions</Heading>
@@ -284,7 +284,7 @@ function Signing({ settings, onChange }: { settings: AppSettings; onChange: () =
 function Security({ settings, onChange }: { settings: AppSettings; onChange: () => void }) {
   const { refreshMfa } = useAuth();
   const { save, busy, said } = useSave(onChange);
-  const change = (on: boolean) => save(supabase.from('app_settings').update({ require_staff_mfa: on }).eq('id', true).select('id'));
+  const change = (on: boolean) => save(backend.from('app_settings').update({ require_staff_mfa: on }).eq('id', true).select('id'));
   async function switchOn() {
     // Someone signed in without a code is asked for one now, not when their next request comes back empty.
     if (await change(true)) await refreshMfa();
@@ -341,7 +341,7 @@ function People({ staff, onChange }: { staff: Person[]; onChange: () => void }) 
     const safe = search.replace(/[^\p{L}\p{M}'’ -]/gu, '').trim();
     if (safe.length < 2) return refuse('Type at least two letters of the name.');
     const { rows, problem } = await must(
-      supabase.from('profiles').select('id, full_name, role').ilike('full_name', `%${safe}%`).order('full_name').limit(10),
+      backend.from('profiles').select('id, full_name, role').ilike('full_name', `%${safe}%`).order('full_name').limit(10),
     ).then((r) => ({ rows: r as Person[], problem: null }), (e) => ({ rows: [] as Person[], problem: errorText(e) }));
     if (problem) return refuse(problem);
     if (rows.length === 0) return refuse('No account with that name. The person must first make an account in the app.');
@@ -369,7 +369,7 @@ function People({ staff, onChange }: { staff: Person[]; onChange: () => void }) 
                 question={`Change ${nameOf(p)} from ${ROLES[p.role].label} to ${ROLES[role].label}? ${ROLES[role].means}`}
                 confirmLabel="Change the role"
                 onConfirm={async () => {
-                  await save(supabase.from('profiles').update({ role }).eq('id', p.id).eq('role', p.role).select('id'));
+                  await save(backend.from('profiles').update({ role }).eq('id', p.id).eq('role', p.role).select('id'));
                 }}
               />
             ) : null}

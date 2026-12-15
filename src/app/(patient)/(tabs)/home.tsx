@@ -4,11 +4,11 @@ import { View } from 'react-native';
 import { Button } from '@/components/Button';
 import { Screen } from '@/components/Screen';
 import { ActionGrid, Body, Card, Heading, Loaded, Notice, Row } from '@/components/ui';
-import { must, useLoad } from '@/lib/data';
+import { countOf, must, useLoad } from '@/lib/data';
 import { formatDateTime } from '@/lib/format';
 import { loadMyFile } from '@/lib/patient';
 import { syncReminderNotifications, type Reminder } from '@/lib/reminders';
-import { supabase } from '@/lib/supabase';
+import { backend } from '@/lib/backend';
 import { useAuth } from '@/providers/AuthProvider';
 import { spacing } from '@/theme';
 
@@ -18,9 +18,9 @@ async function loadHome(userId: string) {
   const { file, request } = await loadMyFile(userId);
   if (!file) return { file, request, reminders: [], next: null, counts: { forms: 0, payments: 0, unread: 0 } };
   const [reminders, next, forms, payments, unread] = await Promise.all([
-    must(supabase.from('reminders').select('id, kind, title, body, due_at, link').is('dismissed_at', null).order('due_at')),
+    must(backend.from('reminders').select('id, kind, title, body, due_at, link').isNull('dismissed_at').order('due_at')),
     must(
-      supabase
+      backend
         .from('appointments')
         .select('id, starts_at, status, appointment_types(name)')
         .in('status', ['requested', 'confirmed'])
@@ -28,22 +28,18 @@ async function loadHome(userId: string) {
         .order('starts_at')
         .limit(1),
     ),
-    supabase.from('form_assignments').select('id', { count: 'exact', head: true }).eq('status', 'open'),
-    supabase.from('payment_requests').select('id', { count: 'exact', head: true }).in('status', ['open', 'failed']),
-    supabase
-      .from('messages')
-      .select('id', { count: 'exact', head: true })
-      .eq('from_practice', true)
-      .is('read_by_patient_at', null),
+    countOf(backend.from('form_assignments').count().eq('status', 'open')),
+    countOf(backend.from('payment_requests').count().in('status', ['open', 'failed'])),
+    countOf(backend.from('messages').count().eq('from_practice', true).isNull('read_by_patient_at')),
   ]);
   const list = reminders as Reminder[];
-  void syncReminderNotifications(list, list.some((r) => new Date(r.due_at).getTime() > Date.now()));
+  void syncReminderNotifications(userId, list, list.some((r) => new Date(r.due_at).getTime() > Date.now()));
   return {
     file,
     request,
     reminders: list.filter((r) => new Date(r.due_at).getTime() <= Date.now() + 7 * 24 * 3600 * 1000),
     next: ((next as unknown as NextAppointment[])[0] ?? null),
-    counts: { forms: forms.count ?? 0, payments: payments.count ?? 0, unread: unread.count ?? 0 },
+    counts: { forms, payments, unread },
   };
 }
 
@@ -54,7 +50,7 @@ export default function Home() {
   const firstName = data?.file?.first_names?.split(' ')[0] ?? profile?.full_name?.split(' ')[0];
 
   async function dismiss(id: string) {
-    await supabase.rpc('dismiss_reminder', { p_id: id });
+    await backend.rpc('dismiss_reminder', { p_id: id });
     reload();
   }
 

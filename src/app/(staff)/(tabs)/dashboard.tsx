@@ -3,33 +3,29 @@ import { router } from 'expo-router';
 import { Button } from '@/components/Button';
 import { Screen } from '@/components/Screen';
 import { ActionGrid, Empty, Heading, Loaded, Row } from '@/components/ui';
-import { must, useLoad } from '@/lib/data';
+import { countOf, must, useLoad } from '@/lib/data';
 import { addDays, formatTime, todayIso } from '@/lib/format';
-import { supabase } from '@/lib/supabase';
+import { backend } from '@/lib/backend';
 import { useAuth } from '@/providers/AuthProvider';
 
 type Today = { id: string; starts_at: string; status: string; patients: { first_names: string | null; surname: string } | null; appointment_types: { name: string } | null };
-
-// A count that failed must not look like "nothing waiting".
-const count = (query: PromiseLike<{ count: number | null; error: { message: string; code?: string } | null }>) =>
-  must(query.then((r) => ({ data: r.count ?? 0, error: r.error }))) as Promise<number>;
 
 async function loadDashboard() {
   const today = todayIso();
   const start = new Date(`${today}T00:00:00+02:00`).toISOString();
   const end = new Date(`${addDays(today, 1)}T00:00:00+02:00`).toISOString();
   const [forms, uploads, links, requests, unread, noteDrafts, scriptDrafts, dataRequests, feedback, todayList] = await Promise.all([
-    count(supabase.from('form_submissions').select('id', { count: 'exact', head: true }).eq('status', 'submitted')),
-    count(supabase.from('documents').select('id', { count: 'exact', head: true }).eq('status', 'quarantine')),
-    count(supabase.from('account_link_requests').select('id', { count: 'exact', head: true }).eq('status', 'pending')),
-    count(supabase.from('appointments').select('id', { count: 'exact', head: true }).eq('status', 'requested')),
-    count(supabase.from('messages').select('id', { count: 'exact', head: true }).eq('from_practice', false).is('read_by_staff_at', null)),
-    count(supabase.from('sick_notes').select('id', { count: 'exact', head: true }).eq('status', 'draft')),
-    count(supabase.from('prescriptions').select('id', { count: 'exact', head: true }).eq('status', 'draft')),
-    count(supabase.from('data_requests').select('id', { count: 'exact', head: true }).in('status', ['open', 'in_progress'])),
-    count(supabase.from('doctor_referrals').select('id', { count: 'exact', head: true }).eq('feedback_status', 'waiting')),
+    countOf(backend.from('form_submissions').count().eq('status', 'submitted')),
+    countOf(backend.from('documents').count().eq('status', 'quarantine')),
+    countOf(backend.from('account_link_requests').count().eq('status', 'pending')),
+    countOf(backend.from('appointments').count().eq('status', 'requested')),
+    countOf(backend.from('messages').count().eq('from_practice', false).isNull('read_by_staff_at')),
+    countOf(backend.from('sick_notes').count().eq('status', 'draft')),
+    countOf(backend.from('prescriptions').count().eq('status', 'draft')),
+    countOf(backend.from('data_requests').count().in('status', ['open', 'in_progress'])),
+    countOf(backend.from('doctor_referrals').count().eq('feedback_status', 'waiting')),
     must(
-      supabase
+      backend
         .from('appointments')
         .select('id, starts_at, status, patients(first_names, surname), appointment_types(name)')
         .gte('starts_at', start)

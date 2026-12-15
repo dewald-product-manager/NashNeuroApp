@@ -8,7 +8,7 @@ import { Body, Notice } from '@/components/ui';
 import { checkField, crossCheck, tidyField } from '@/forms/field-rules';
 import { errorText } from '@/lib/data';
 import { typedToIso } from '@/lib/format';
-import { supabase } from '@/lib/supabase';
+import { backend } from '@/lib/backend';
 
 type Values = { firstNames: string; surname: string; idNumber: string; dob: string; mobile: string };
 const RULES: Record<keyof Values, string> = { firstNames: 'name', surname: 'name', idNumber: 'idOrPassport', dob: 'dob', mobile: 'mobile' };
@@ -42,7 +42,7 @@ export default function LinkAccount() {
 
     setBusy(true);
     setProblem(null);
-    const { error } = await supabase.from('account_link_requests').insert({
+    const { error } = await backend.from('account_link_requests').insert({
       first_names: tidyField('name', values.firstNames),
       surname: tidyField('name', values.surname),
       id_number: tidyField('idOrPassport', values.idNumber),

@@ -15,7 +15,7 @@ import { errorText, must, useLoad } from '@/lib/data';
 import { openStoredFile } from '@/lib/files';
 import { isoToTyped, toIsoDate, toIsoTime, typedToIso } from '@/lib/format';
 import { fullName } from '@/lib/patient';
-import { supabase } from '@/lib/supabase';
+import { backend } from '@/lib/backend';
 import { useAuth } from '@/providers/AuthProvider';
 import { spacing } from '@/theme';
 
@@ -30,9 +30,9 @@ type Practitioner = { id: string; full_name: string; profile_id: string | null }
 
 async function load(id: string) {
   const [note, practitioners, settings] = await Promise.all([
-    must(supabase.from('sick_notes').select('*, patients(title, first_names, surname), documents(storage_path)').eq('id', id).single()),
-    must(supabase.from('practitioners').select('id, full_name, profile_id').eq('active', true).order('full_name')),
-    must(supabase.from('app_settings').select('sick_note_signing, aes_provider').single()),
+    must(backend.from('sick_notes').select('*, patients(title, first_names, surname), documents(storage_path)').eq('id', id).single()),
+    must(backend.from('practitioners').select('id, full_name, profile_id').eq('active', true).order('full_name')),
+    must(backend.from('app_settings').select('sick_note_signing, aes_provider').single()),
   ]);
   const { sick_note_signing, aes_provider } = settings as { sick_note_signing: string; aes_provider: string | null };
   return { note: note as unknown as Note, practitioners: practitioners as Practitioner[], esign: sick_note_signing === 'electronic', provider: aes_provider };
@@ -72,7 +72,7 @@ function Draft({ note, practitioners, esign, provider, onDone }: { note: Note; p
     if (to < from) return fail('The last day cannot be before the first day.');
     if (v.disclosed && !v.diagnosis.trim()) return fail('Write the diagnosis in plain words, or untick the consent box.');
     const [hh, mm] = v.examinedTime.trim().split(':');
-    const { data, error } = await supabase.from('sick_notes').update({
+    const { data, error } = await backend.from('sick_notes').update({
       practitioner_id: v.practitioner,
       examined_at: new Date(`${examinedIso}T${hh!.padStart(2, '0')}:${mm}:00+02:00`).toISOString(),
       basis: v.basis,
@@ -107,7 +107,7 @@ function Draft({ note, practitioners, esign, provider, onDone }: { note: Note; p
       setBusy(false);
       return setProblem(wrong);
     }
-    const { error } = await supabase.rpc('sign_sick_note', { p_id: note.id, p_version: version });
+    const { error } = await backend.rpc('sign_sick_note', { p_id: note.id, p_version: version });
     setBusy(false);
     if (error) return setProblem(errorText(error));
     onDone();
@@ -143,7 +143,7 @@ function Draft({ note, practitioners, esign, provider, onDone }: { note: Note; p
       {isDoctor ? <Button label={esign ? 'Sign and issue' : 'Issue'} onPress={sign} busy={busy} /> : <Body muted>The doctor signs and issues the note.</Body>}
       <ConfirmButton label="Throw this draft away" question="The draft is deleted and cannot be brought back." confirmLabel="Throw it away" variant="danger"
         onConfirm={async () => {
-          const { error } = await supabase.rpc('discard_draft', { p_kind: 'sick_note', p_id: note.id });
+          const { error } = await backend.rpc('discard_draft', { p_kind: 'sick_note', p_id: note.id });
           if (error) setProblem(errorText(error));
           else router.back();
         }} />
@@ -165,7 +165,7 @@ export default function IssueSickNote() {
   };
 
   async function voidNote() {
-    const { error: e } = await supabase.rpc('void_clinical_document', { p_kind: 'sick_note', p_id: id, p_reason: reason.trim() });
+    const { error: e } = await backend.rpc('void_clinical_document', { p_kind: 'sick_note', p_id: id, p_reason: reason.trim() });
     if (e) return setProblem(errorText(e));
     reload();
   }

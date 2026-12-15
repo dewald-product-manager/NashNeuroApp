@@ -24,8 +24,8 @@ export default function Index() {
     return (
       <Screen title="Not configured">
         <Text style={styles.body}>
-          This build has no backend address. Copy .env.example to .env.local, fill in the Supabase
-          values and restart.
+          This build has no backend address. Copy .env.example to .env.local, fill in the address of the
+          server and restart.
         </Text>
       </Screen>
     );

@@ -1,4 +1,5 @@
 import { Platform } from 'react-native';
+import { File, Paths } from 'expo-file-system';
 import * as SecureStore from 'expo-secure-store';
 
 /**
@@ -51,11 +52,28 @@ async function nativeSet(key: string, value: string): Promise<void> {
   await SecureStore.setItemAsync(`${k}.n`, String(count), OPTIONS);
 }
 
+/**
+ * iOS keeps the keychain when an app is deleted, so whoever installs it again would find the last person still
+ * signed in. The app's own files do go: without the marker among them, this is a new installation.
+ */
+async function forgetEarlierInstallation(key: string): Promise<void> {
+  if (Platform.OS !== 'ios') return;
+  try {
+    const marker = new File(Paths.document, 'installed');
+    if (marker.exists) return;
+    await nativeRemove(key);
+    marker.create();
+  } catch {
+    // Tried again at the next start.
+  }
+}
+
 const webStore = () => (typeof window === 'undefined' ? null : window.sessionStorage);
 
 export const secureStorage = {
   getItem: (key: string) =>
-    Platform.OS === 'web' ? Promise.resolve(webStore()?.getItem(key) ?? null) : nativeGet(key),
+    Platform.OS === 'web' ? Promise.resolve(webStore()?.getItem(key) ?? null)
+      : forgetEarlierInstallation(key).then(() => nativeGet(key)),
   setItem: (key: string, value: string) =>
     Platform.OS === 'web' ? Promise.resolve(webStore()?.setItem(key, value)) : nativeSet(key, value),
   removeItem: (key: string) =>

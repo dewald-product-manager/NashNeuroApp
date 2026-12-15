@@ -1,4 +1,4 @@
-import { Pressable, StyleSheet, Text, TextInput, View, type KeyboardTypeOptions, type TextInputProps } from 'react-native';
+import { Platform, Pressable, StyleSheet, Text, TextInput, View, type KeyboardTypeOptions, type TextInputProps } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 
 import { typeDate } from '@/lib/format';
@@ -34,6 +34,8 @@ export function TextField(p: TextFieldProps) {
       {p.help ? <Text style={styles.help}>{p.help}</Text> : null}
       <TextInput
         accessibilityLabelledBy={labelId}
+        // iOS does not know accessibilityLabelledBy.
+        accessibilityLabel={Platform.OS === 'ios' ? `${p.label}${p.required ? ', required' : ''}` : undefined}
         accessibilityHint={p.error ? `Error: ${p.error}` : undefined}
         style={[styles.input, p.multiline && styles.multiline, p.error ? styles.inputError : null]}
         value={p.value}

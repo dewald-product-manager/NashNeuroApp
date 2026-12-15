@@ -8,7 +8,7 @@ import { checkField, tidyField } from '@/forms/field-rules';
 import { errorText } from '@/lib/data';
 import { isoToTyped, typedToIso } from '@/lib/format';
 import { fullName, type PatientFile } from '@/lib/patient';
-import { supabase } from '@/lib/supabase';
+import { backend } from '@/lib/backend';
 import { spacing } from '@/theme';
 
 type Key = keyof PatientFile;
@@ -60,15 +60,15 @@ export function PatientEditor({ file, onSaved }: { file: PatientFile | null; onS
     }
     setBusy(true);
     if (!file && row.id_number) {
-      const { data: same, error: e } = await supabase.from('patients').select('*').eq('id_number', row.id_number).limit(1);
+      const { data: same, error: e } = await backend.from('patients').select('*').eq('id_number', row.id_number).limit(1);
       if (e || same.length) {
         setBusy(false);
         return e ? setProblem(errorText(e)) : setExisting(same[0] as PatientFile);
       }
     }
     const query = file
-      ? supabase.from('patients').update(row).eq('id', file.id).select('id').single()
-      : supabase.from('patients').insert(row).select('id').single();
+      ? backend.from('patients').update(row).eq('id', file.id).select('id').single()
+      : backend.from('patients').insert(row).select('id').single();
     const { data, error } = await query;
     setBusy(false);
     if (error || !data) return setProblem(errorText(error));

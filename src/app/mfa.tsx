@@ -6,18 +6,18 @@ import { Button } from '@/components/Button';
 import { TextField } from '@/components/inputs';
 import { Screen } from '@/components/Screen';
 import { Body, Card, Heading, Loaded, Notice } from '@/components/ui';
-import { errorText, useLoad } from '@/lib/data';
-import { supabase } from '@/lib/supabase';
+import { authenticatorErrorText, errorText, useLoad } from '@/lib/data';
+import { backend } from '@/lib/backend';
 import { useAuth } from '@/providers/AuthProvider';
 import { colors } from '@/theme';
 
 type Enrolment = { factorId: string; secret: string; uri: string };
 
 async function loadFactor() {
-  const { data, error } = await supabase.auth.mfa.listFactors();
+  // Asked again, in case an authenticator app was set up on another device or removed by the practice.
+  const { error } = await backend.auth.refresh();
   if (error) throw error;
-  const verified = data.totp.find((f) => f.status === 'verified');
-  return { verifiedId: verified?.id ?? null };
+  return { verifiedId: (await backend.auth.getSession())?.factor_id ?? null };
 }
 
 /** Each row of a QR code as run lengths, light first: light, dark, light, ... with the 4 light modules a scanner needs around it. */
@@ -66,7 +66,7 @@ function QrCode({ text }: { text: string }) {
  */
 export default function Mfa() {
   const { refreshMfa, signOut, session } = useAuth();
-  const { data, loading, error } = useLoad(loadFactor, session?.user.id ?? '');
+  const { data, loading, error, reload } = useLoad(loadFactor, session?.user.id ?? '');
   const [enrolment, setEnrolment] = useState<Enrolment | null>(null);
   const [code, setCode] = useState('');
   const [busy, setBusy] = useState(false);
@@ -76,10 +76,10 @@ export default function Mfa() {
   async function startEnrolment() {
     setBusy(true);
     setProblem(null);
-    const { data: enrolled, error: e } = await supabase.auth.mfa.enroll({ factorType: 'totp', friendlyName: `Practice app ${Date.now()}` });
+    const { data: enrolled, error: e } = await backend.auth.newAuthenticator();
     setBusy(false);
     if (e || !enrolled) return setProblem(errorText(e));
-    setEnrolment({ factorId: enrolled.id, secret: enrolled.totp.secret, uri: enrolled.totp.uri });
+    setEnrolment({ factorId: enrolled.id, secret: enrolled.secret, uri: enrolled.uri });
   }
 
   function openAuthenticator() {
@@ -95,11 +95,11 @@ export default function Mfa() {
     const factorId = enrolment?.factorId ?? data?.verifiedId;
     if (!factorId || !/^\d{6}$/.test(code.trim())) return setProblem('Enter the 6-digit code from your authenticator app.');
     setBusy(true);
-    const { error: e } = await supabase.auth.mfa.challengeAndVerify({ factorId, code: code.trim() });
+    const { error: e } = await backend.auth.secondStep(factorId, code.trim());
     if (e) {
       setBusy(false);
       setCode('');
-      return setProblem('That code did not work. Codes change every 30 seconds: use the newest one.');
+      return setProblem(authenticatorErrorText(e));
     }
     await refreshMfa();
     setBusy(false);
@@ -142,8 +142,10 @@ export default function Mfa() {
             <Button label="Set up the second step" onPress={startEnrolment} busy={busy} />
           </>
         )}
-        <Button label="Sign out" variant="secondary" onPress={signOut} />
       </Loaded>
+      {/* Outside, so there is always a way on and a way out: no other screen can be reached from here. */}
+      {error ? <Button label="Try again" onPress={reload} /> : null}
+      <Button label="Sign out" variant="secondary" onPress={signOut} />
     </Screen>
   );
 }

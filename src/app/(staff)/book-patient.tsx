@@ -10,7 +10,7 @@ import { Body, Chips, Empty, Heading, Loaded, Notice } from '@/components/ui';
 import { errorText, must, useLoad } from '@/lib/data';
 import { addDays, formatDateTime, formatDay, formatTime, isoToTyped, todayIso, typedToIso } from '@/lib/format';
 import { fullName, type PatientFile } from '@/lib/patient';
-import { supabase } from '@/lib/supabase';
+import { backend } from '@/lib/backend';
 import { spacing } from '@/theme';
 
 type AppointmentType = { id: string; name: string; duration_minutes: number };
@@ -21,10 +21,10 @@ const CHANGED = 'This booking has changed. Go back to the diary and look again.'
 
 async function load(patient: string, move: string | undefined) {
   const [person, types, booking] = await Promise.all([
-    must(supabase.from('patients').select('title, first_names, surname').eq('id', patient).single()),
-    must(supabase.from('appointment_types').select('id, name, duration_minutes').eq('active', true).order('position')),
+    must(backend.from('patients').select('title, first_names, surname').eq('id', patient).single()),
+    must(backend.from('appointment_types').select('id, name, duration_minutes').eq('active', true).order('position')),
     move
-      ? must(supabase.from('appointments').select('id, status, starts_at, appointment_types(id, name, duration_minutes)')
+      ? must(backend.from('appointments').select('id, status, starts_at, appointment_types(id, name, duration_minutes)')
           .eq('id', move).eq('patient_id', patient).in('status', ['requested', 'confirmed']).maybeSingle())
       : null,
   ]);
@@ -38,7 +38,7 @@ async function load(patient: string, move: string | undefined) {
 
 async function loadSlots(typeId: string | null, from: string) {
   if (!typeId) return [] as Slot[];
-  return (await must(supabase.rpc('available_slots', { p_type: typeId, p_from: from, p_days: 7 }))) as Slot[];
+  return (await must(backend.rpc('available_slots', { p_type: typeId, p_from: from, p_days: 7 }))) as Slot[];
 }
 
 /** Staff book a patient, or move a booking (with move=<appointment id>). */
@@ -83,8 +83,8 @@ export default function BookPatient() {
     const times = { starts_at: slot.starts_at, ends_at: slot.ends_at };
     const failed = await must(
       booking
-        ? supabase.from('appointments').update(times).eq('id', booking.id).eq('status', booking.status).eq('starts_at', booking.starts_at).select('id')
-        : supabase.from('appointments').insert({ patient_id: patient, appointment_type_id: type.id, status: 'confirmed', ...times }).select('id'),
+        ? backend.from('appointments').update(times).eq('id', booking.id).eq('status', booking.status).eq('starts_at', booking.starts_at).select('id')
+        : backend.from('appointments').insert({ patient_id: patient, appointment_type_id: type.id, status: 'confirmed', ...times }).select('id'),
     ).then((rows) => ((rows as unknown[]).length === 0 ? CHANGED : null), errorText);
     setBusy(false);
     if (!failed) return router.back();

@@ -7,18 +7,19 @@ import { TextField } from '@/components/inputs';
 import { Body, Empty, Loaded, Row } from '@/components/ui';
 import { must, useLoad } from '@/lib/data';
 import { formatDateOnly } from '@/lib/format';
-import { fullName, type PatientFile } from '@/lib/patient';
-import { supabase } from '@/lib/supabase';
+import { fullName, namePattern, type PatientFile } from '@/lib/patient';
+import { backend } from '@/lib/backend';
+
+const MOST = 40;
 
 async function search(term: string) {
   const q = term.trim();
-  const base = supabase.from('patients').select('id, title, first_names, surname, id_number, date_of_birth, user_id').limit(40);
+  const base = backend.from('patients').select('id, title, first_names, surname, id_number, date_of_birth, user_id').limit(MOST);
   if (!q) return (await must(base.order('updated_at', { ascending: false }))) as PatientFile[];
-  // Only letters, digits, spaces and hyphens reach the filter.
-  const safe = q.replace(/[^\p{L}\d -]/gu, '');
+  const safe = namePattern(q);
   const filtered = /^\d{4,}$/.test(safe)
     ? base.ilike('id_number', `${safe}%`)
-    : base.or(`surname.ilike.${safe}%,first_names.ilike.${safe}%`);
+    : base.search(['surname', 'first_names'], `${safe}%`);
   return (await must(filtered.order('surname'))) as PatientFile[];
 }
 
@@ -59,6 +60,7 @@ export default function Patients() {
             onPress={() => router.push({ pathname: '/patient/[id]', params: { id: p.id } })}
           />
         ))}
+        {data?.length === MOST && applied.trim() ? <Body muted>{`Only the first ${MOST} are shown. Type more of the name, or an ID number.`}</Body> : null}
       </Loaded>
     </Screen>
   );

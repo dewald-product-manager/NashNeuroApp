@@ -12,13 +12,13 @@ import { errorText, must, useLoad } from '@/lib/data';
 import { deviceProblem } from '@/lib/deviceAuth';
 import { uploadDocument } from '@/lib/files';
 import { loadMyFile } from '@/lib/patient';
-import { supabase } from '@/lib/supabase';
+import { backend } from '@/lib/backend';
 import { useAuth } from '@/providers/AuthProvider';
 
 async function loadForm(slug: string, userId: string, email: string, fullName: string | null) {
   const [templates, mine] = await Promise.all([
     must(
-      supabase
+      backend
         .from('form_templates')
         .select('id, slug, version, kind, title, description, schema, available_to_patients')
         .eq('slug', slug)
@@ -83,7 +83,7 @@ export default function FillForm() {
           attached[fieldId].push(id);
         }
       }
-      const { data: row, error: insertError } = await supabase
+      const { data: row, error: insertError } = await backend
         .from('form_submissions')
         .insert({
           template_id: data.template.id,

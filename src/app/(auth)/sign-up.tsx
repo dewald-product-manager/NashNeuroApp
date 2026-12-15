@@ -11,7 +11,7 @@ import { Body, Notice } from '@/components/ui';
 import { checkField, tidyField } from '@/forms/field-rules';
 import { passwordProblem } from '@/lib/accountRules';
 import { errorText } from '@/lib/data';
-import { supabase } from '@/lib/supabase';
+import { backend } from '@/lib/backend';
 
 const PRIVACY_URL = 'https://www.nashneurospine.co.za/privacy';
 
@@ -47,7 +47,7 @@ export default function SignUp() {
 
     setBusy(true);
     setProblem(null);
-    const { error } = await supabase.auth.signUp({ email: address, password, options: { data: { full_name: fullName } } });
+    const { error } = await backend.auth.signUp(address, password, fullName);
     setBusy(false);
     if (error) return setProblem(errorText(error));
     // Shown for every address: the server does not say when one already has an account.

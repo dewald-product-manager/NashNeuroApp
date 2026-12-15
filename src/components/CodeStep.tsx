@@ -6,13 +6,15 @@ import { Screen } from '@/components/Screen';
 import { Body, Notice } from '@/components/ui';
 import { CODE_LENGTH, CODE_MINUTES, RESEND_WAIT_SECONDS, codeProblem } from '@/lib/accountRules';
 import { errorText } from '@/lib/data';
-import { supabase } from '@/lib/supabase';
+import { backend, type BackendError } from '@/lib/backend';
 
 type Props = {
   title: string;
   email: string;
   /** 'email' confirms a new account; 'recovery' leads to choosing a new password. */
   kind: 'email' | 'recovery';
+  /** Why no new code was sent, when that failed. One from a moment ago may still work. */
+  notSent?: BackendError | null;
   onBack: () => void;
 };
 
@@ -23,12 +25,12 @@ type Props = {
  * The wording is the same whether or not the address has an account. An accepted
  * code signs the person in, and the navigation guards move them on.
  */
-export function CodeStep({ title, email, kind, onBack }: Props) {
+export function CodeStep({ title, email, kind, notSent, onBack }: Props) {
   const [code, setCode] = useState('');
   const [busy, setBusy] = useState(false);
-  const [problem, setProblem] = useState<string | null>(null);
+  const [problem, setProblem] = useState<string | null>(notSent ? errorText(notSent) : null);
   const [sentAgain, setSentAgain] = useState(false);
-  const [wait, setWait] = useState(RESEND_WAIT_SECONDS);
+  const [wait, setWait] = useState(notSent && notSent.code !== 'over_email_send_rate_limit' ? 0 : RESEND_WAIT_SECONDS);
 
   useEffect(() => {
     if (wait <= 0) return;
@@ -42,7 +44,7 @@ export function CodeStep({ title, email, kind, onBack }: Props) {
     if (wrong) return setProblem(wrong);
     setBusy(true);
     setProblem(null);
-    const { error } = await supabase.auth.verifyOtp({ email, token, type: kind });
+    const { error } = await backend.auth.typeCode(token);
     setBusy(false);
     if (error) {
       setCode('');
@@ -54,10 +56,7 @@ export function CodeStep({ title, email, kind, onBack }: Props) {
     setProblem(null);
     setSentAgain(false);
     setWait(RESEND_WAIT_SECONDS);
-    const { error } =
-      kind === 'recovery'
-        ? await supabase.auth.resetPasswordForEmail(email)
-        : await supabase.auth.resend({ type: 'signup', email });
+    const { error } = await backend.auth.sendCodeAgain(email);
     if (error) setProblem(errorText(error));
     else setSentAgain(true);
   }
@@ -65,7 +64,9 @@ export function CodeStep({ title, email, kind, onBack }: Props) {
   return (
     <Screen title={title}>
       <Body>
-        We sent a code of {CODE_LENGTH} digits to {email}. Type it here within {CODE_MINUTES} minutes.
+        {notSent && !sentAgain
+          ? `Type the code of ${CODE_LENGTH} digits from the last email we sent to ${email}. Codes work for ${CODE_MINUTES} minutes.`
+          : `We sent a code of ${CODE_LENGTH} digits to ${email}. Type it here within ${CODE_MINUTES} minutes.`}
       </Body>
       <TextField
         id="email-code"
@@ -83,7 +84,7 @@ export function CodeStep({ title, email, kind, onBack }: Props) {
       <Body muted>
         {kind === 'recovery'
           ? 'No email? Look in your spam folder and check the address above. A code is only sent if that address has an account.'
-          : 'No email? Look in your spam folder and check the address above. If you already have an account, no code is sent: go back and sign in, or choose “Forgot your password?”.'}
+          : 'No email? Look in your spam folder and check the address above. If you already have an account, the email says so instead of giving a code.'}
       </Body>
       <Button
         label={wait > 0 ? `Send a new code in ${wait} s` : 'Send a new code'}

@@ -37,7 +37,13 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
   ios: {
     supportsTablet: true,
     bundleIdentifier: 'za.co.nashneurospine.patients',
-    infoPlist: { NSFaceIDUsageDescription: BIOMETRIC_REASON },
+    // Only what every app uses: https and the system's own keychain. Apple asks at each upload without this.
+    config: { usesNonExemptEncryption: false },
+    infoPlist: {
+      NSFaceIDUsageDescription: BIOMETRIC_REASON,
+      // Without it iOS stops the app when someone taps Share > Save Image on a picture they opened.
+      NSPhotoLibraryAddUsageDescription: 'Saves a picture you opened in the app to your Photos, when you ask for it.',
+    },
   },
   android: {
     package: 'za.co.nashneurospine.patients',
@@ -48,6 +54,7 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
     blockedPermissions: [
       'android.permission.SYSTEM_ALERT_WINDOW',
       'android.permission.RECORD_AUDIO',
+      'android.permission.CAMERA',
       'android.permission.READ_SMS',
       'android.permission.RECEIVE_SMS',
       'android.permission.SEND_SMS',
@@ -84,7 +91,13 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
     'expo-web-browser',
     'expo-sharing',
     // Local reminders only: no push service, so no Firebase project or push token.
-    ['expo-notifications', { icon: './assets/notification-icon.png', color: '#34379C' }],
+    ['expo-notifications', { icon: './assets/notification-icon.png', color: '#34379C', enableRemoteNotifications: false }],
+    // Pictures from Photos on iPhone and iPad. Never the camera or the microphone.
+    ['expo-image-picker', {
+      photosPermission: 'Lets you send the practice a picture you choose, such as your medical aid card.',
+      cameraPermission: false,
+      microphonePermission: false,
+    }],
     ['expo-splash-screen', { image: './assets/splash-icon.png', imageWidth: 200, backgroundColor: '#F8FAFC' }],
     './plugins/withNoBackup',
     [

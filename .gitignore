@@ -37,9 +37,10 @@ yarn-error.*
 .env.*
 !.env.example
 
-# Supabase command line
-supabase/.temp/
-supabase/.branches/
+# The server on this computer (npm run server), and wrangler's own files
+server/.local/
+.wrangler/
+.dev.vars*
 
 # typescript
 *.tsbuildinfo

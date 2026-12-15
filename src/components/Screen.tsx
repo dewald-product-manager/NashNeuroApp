@@ -18,16 +18,18 @@ export function Screen({ title, children, underHeader = false, onRefresh }: Prop
   const headerHeight = useContext(HeaderHeightContext) ?? 0;
   return (
     <SafeAreaView style={styles.safe} edges={underHeader ? ['left', 'right'] : ['top', 'left', 'right']}>
-      {/* Android no longer shrinks the window for the keyboard: without this it covers the field being typed in. */}
+      {/* Android no longer shrinks the window for the keyboard: without this it covers the field being typed in.
+          On iOS the scroll view does it, and also scrolls to the field. Both together would add the space twice. */}
       <KeyboardAvoidingView
         behavior="padding"
-        enabled={Platform.OS !== 'web'}
+        enabled={Platform.OS === 'android'}
         keyboardVerticalOffset={underHeader ? headerHeight : 0}
         style={styles.fill}
       >
         <ScrollView
           contentContainerStyle={styles.scroll}
           keyboardShouldPersistTaps="handled"
+          automaticallyAdjustKeyboardInsets={Platform.OS === 'ios'}
           refreshControl={onRefresh ? <RefreshControl refreshing={false} onRefresh={onRefresh} /> : undefined}
         >
           <View style={styles.content}>

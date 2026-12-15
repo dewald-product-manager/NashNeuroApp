@@ -9,7 +9,7 @@ import { Screen } from '@/components/Screen';
 import { Body, Card, Empty, Heading, Loaded, Notice, Row } from '@/components/ui';
 import { errorText, must, useLoad } from '@/lib/data';
 import { addDays, formatDateTime, formatDay, formatTime, todayIso } from '@/lib/format';
-import { supabase } from '@/lib/supabase';
+import { backend } from '@/lib/backend';
 import { spacing } from '@/theme';
 
 type Status = 'requested' | 'confirmed' | 'declined' | 'completed' | 'no_show' | 'cancelled';
@@ -22,19 +22,20 @@ const SELECT = 'id, patient_id, starts_at, status, patient_note, patients(first_
 
 const midnight = (isoDate: string) => new Date(`${isoDate}T00:00:00+02:00`).toISOString();
 
-async function loadDiary() {
+async function loadDiary(limit: number) {
   const today = midnight(todayIso());
-  const rows = () => supabase.from('appointments').select(SELECT);
+  const rows = () => backend.from('appointments').select(SELECT);
   const [requests, upcoming, open, closed] = await Promise.all([
     must(rows().eq('status', 'requested').order('starts_at')),
-    must(rows().eq('status', 'confirmed').gte('starts_at', today).order('starts_at').limit(100)),
+    must(rows().eq('status', 'confirmed').gte('starts_at', today).order('starts_at').limit(limit + 1)),
     must(rows().eq('status', 'confirmed').lt('starts_at', today).gte('starts_at', midnight(addDays(todayIso(), -60))).order('starts_at', { ascending: false })),
     // Closed off today, whatever day the visit was: the ones where a wrong tap is still fresh.
     must(rows().in('status', ['completed', 'no_show']).gte('updated_at', today).order('starts_at')),
   ]);
   return {
     requests: requests as unknown as Appointment[],
-    upcoming: upcoming as unknown as Appointment[],
+    upcoming: (upcoming as unknown as Appointment[]).slice(0, limit),
+    more: (upcoming as unknown[]).length > limit,
     open: open as unknown as Appointment[],
     closed: closed as unknown as Appointment[],
     now: Date.now(),
@@ -46,7 +47,8 @@ const openFile = (a: Appointment) => router.push({ pathname: '/patient/[id]', pa
 const openMove = (a: Appointment) => router.push({ pathname: '/book-patient', params: { patient: a.patient_id, move: a.id } });
 
 export default function Schedule() {
-  const { data, loading, error, reload } = useLoad(loadDiary);
+  const [limit, setLimit] = useState(100);
+  const { data, loading, error, reload } = useLoad(() => loadDiary(limit), String(limit));
   const [message, setMessage] = useState<Record<string, string>>({});
   const [problem, setProblem] = useState<{ id: string; text: string } | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
@@ -57,7 +59,7 @@ export default function Schedule() {
     // Only an answer to the patient replaces the message they see, so an old one never explains a new decision.
     const answer = status === 'declined' || status === 'cancelled' || a.status === 'requested';
     const failed = await must(
-      supabase
+      backend
         .from('appointments')
         .update({ status, ...(answer ? { practice_message: message[a.id]?.trim() || null } : {}) })
         .eq('id', a.id)
@@ -149,6 +151,8 @@ export default function Schedule() {
             </View>
           );
         })}
+
+        {data?.more ? <Button label="Show later bookings" variant="secondary" onPress={() => setLimit(limit + 100)} /> : null}
 
         {data && data.closed.length > 0 ? (
           <>

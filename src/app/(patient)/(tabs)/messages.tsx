@@ -5,7 +5,7 @@ import { Screen } from '@/components/Screen';
 import { Body, Empty, Loaded, Notice, Row } from '@/components/ui';
 import { must, useLoad } from '@/lib/data';
 import { formatDateTime } from '@/lib/format';
-import { supabase } from '@/lib/supabase';
+import { backend } from '@/lib/backend';
 
 type Thread = {
   id: string; subject: string; status: string; category: string; last_message_at: string;
@@ -14,7 +14,7 @@ type Thread = {
 
 async function loadThreads() {
   return (await must(
-    supabase
+    backend
       .from('message_threads')
       .select('id, subject, status, category, last_message_at, messages(from_practice, read_by_patient_at)')
       .order('last_message_at', { ascending: false }),

@@ -13,7 +13,7 @@ import { errorText, must, useLoad } from '@/lib/data';
 import { openStoredFile } from '@/lib/files';
 import { formatDateOnly, formatDateTime, typedToIso } from '@/lib/format';
 import { fullName, type PatientFile } from '@/lib/patient';
-import { supabase } from '@/lib/supabase';
+import { backend } from '@/lib/backend';
 import { useAuth } from '@/providers/AuthProvider';
 import { colors, spacing } from '@/theme';
 
@@ -32,7 +32,7 @@ const FILE_COLUMNS = new Set([
 
 async function loadSubmission(id: string) {
   const sub = (await must(
-    supabase
+    backend
       .from('form_submissions')
       .select('id, reference, patient_id, answers, signed_name, signed_at, signature_method, content_sha256, score, status, created_at, form_templates(title, slug, version, schema)')
       .eq('id', id)
@@ -40,10 +40,10 @@ async function loadSubmission(id: string) {
   )) as unknown as Submission;
   const docIds = Object.values(sub.answers).flatMap((v) => (Array.isArray(v) ? v : []));
   const docs = docIds.length
-    ? ((await must(supabase.from('documents').select('id, title, storage_path, mime_type, status').in('id', docIds))) as Doc[])
+    ? ((await must(backend.from('documents').select('id, title, storage_path, mime_type, status').in('id', docIds))) as Doc[])
     : [];
-  const file = sub.patient_id ? ((await must(supabase.from('patients').select('*').eq('id', sub.patient_id).single())) as PatientFile) : null;
-  if (sub.patient_id) void supabase.rpc('log_patient_view', { p_patient: sub.patient_id, p_what: 'form' });
+  const file = sub.patient_id ? ((await must(backend.from('patients').select('*').eq('id', sub.patient_id).single())) as PatientFile) : null;
+  if (sub.patient_id) void backend.rpc('log_patient_view', { p_patient: sub.patient_id, p_what: 'form' });
   return { sub, docs, file };
 }
 
@@ -92,7 +92,7 @@ export default function SubmissionView() {
       : { status, filed_at: new Date().toISOString() };
     setProblem(null);
     setNotice(null);
-    const { data: rows, error: e } = await supabase.from('form_submissions').update(change).eq('id', id).eq('status', data!.sub.status).select('id');
+    const { data: rows, error: e } = await backend.from('form_submissions').update(change).eq('id', id).eq('status', data!.sub.status).select('id');
     if (e) return setProblem(errorText(e));
     if (!rows.length) setProblem('This has changed. A colleague may have handled it already.');
     reload();
@@ -102,7 +102,7 @@ export default function SubmissionView() {
     if (!file) return;
     setProblem(null);
     setNotice(null);
-    const { data: rows, error: e } = await supabase
+    const { data: rows, error: e } = await backend
       .from('patients')
       .update(Object.fromEntries(changes.map((c) => [c.column, c.to])))
       .eq('id', file.id)

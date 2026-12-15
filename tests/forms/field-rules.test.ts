@@ -30,8 +30,8 @@ test('the rules behave as the website promises', async () => {
 test('every seeded form uses only field types and rules the app can show', async () => {
   const rules = await import('../../src/forms/field-rules.js');
   const known = new Set(['text', 'email', 'tel', 'textarea', 'date', 'radio', 'select', 'checkbox', 'scale', 'upload', 'terms', 'consent', 'note', 'signature']);
-  const sql = readdirSync(join(root, 'supabase', 'migrations'))
-    .map((f) => readFileSync(join(root, 'supabase', 'migrations', f), 'utf8'))
+  const sql = readdirSync(join(root, 'db', 'migrations'))
+    .map((f) => readFileSync(join(root, 'db', 'migrations', f), 'utf8'))
     .join('\n');
   const schemas = [...sql.matchAll(/\$json\$([\s\S]*?)\$json\$/g)].map((m) => JSON.parse(m[1]!));
   assert.ok(schemas.length >= 4, 'expected the website forms to be seeded');

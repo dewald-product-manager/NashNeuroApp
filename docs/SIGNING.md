@@ -42,19 +42,9 @@ The QR code shows a document is genuine. It does not replace the signature.
 
 Later, once there is an account with an API, the app can send the PDF to the provider by itself.
 
-## Put the check page online
+## The check page
 
-The page in [verify/](../verify/) is four small files with no server of their own.
-
-1. In `verify/config.js`, fill in the Supabase URL and the publishable key (both public).
-2. In Cloudflare: **Workers & Pages → Create → Pages → Upload assets**, and upload the `verify` folder. Give it an address such as `check.nashneurospine.co.za`.
-3. Open it and check the reference of a made-up sick note.
-4. Tell the app its address, then build again:
-   ```bash
-   npx eas-cli env:set preview --name EXPO_PUBLIC_VERIFY_URL --value https://check.nashneurospine.co.za --visibility plaintext
-   ```
-
-Until then documents say "phone the practice and quote the reference" in place of the QR code.
+It comes with the server ([SERVER.md](SERVER.md)), at `https://app.nashneurospine.co.za/check/`. There is nothing to switch on: an app built with the server's address prints the QR code by itself. After setting up the server, open the page and check the reference of a made-up sick note.
 
 ## Emailing documents
 

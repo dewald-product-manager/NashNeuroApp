@@ -8,7 +8,7 @@ import { Screen } from '@/components/Screen';
 import { Body, Card, Empty, Heading, Loaded, Notice, Row } from '@/components/ui';
 import { errorText, must, useLoad } from '@/lib/data';
 import { formatDate } from '@/lib/format';
-import { supabase } from '@/lib/supabase';
+import { backend } from '@/lib/backend';
 import { useAuth } from '@/providers/AuthProvider';
 
 type DataRequest = {
@@ -26,7 +26,7 @@ const KINDS: Record<string, string> = {
 
 async function load(): Promise<Listed[]> {
   const requests = (await must(
-    supabase
+    backend
       .from('data_requests')
       .select('id, user_id, patient_id, kind, details, status, due_at, created_at, response')
       .in('status', ['open', 'in_progress'])
@@ -34,7 +34,7 @@ async function load(): Promise<Listed[]> {
   )) as DataRequest[];
   // The table's only foreign key to profiles is handled_by, so the names need their own query.
   const people = requests.length
-    ? ((await must(supabase.from('profiles').select('id, full_name').in('id', requests.map((r) => r.user_id)))) as { id: string; full_name: string | null }[])
+    ? ((await must(backend.from('profiles').select('id, full_name').in('id', requests.map((r) => r.user_id)))) as { id: string; full_name: string | null }[])
     : [];
   const now = Date.now();
   return requests.map((r) => ({
@@ -51,7 +51,7 @@ function Request({ request: r, onChanged }: { request: Listed; onChanged: () => 
 
   async function set(status: 'in_progress' | 'done' | 'refused') {
     setProblem(null);
-    const { data, error } = await supabase
+    const { data, error } = await backend
       .from('data_requests')
       .update({
         status,

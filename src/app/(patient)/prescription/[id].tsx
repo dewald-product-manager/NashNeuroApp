@@ -8,14 +8,14 @@ import { Loaded, Notice } from '@/components/ui';
 import { openAsPdf, SIGNATURE_COLUMNS, prescriptionHtml, type Signature, type PrescriptionSnapshot } from '@/lib/clinicalDocs';
 import { errorText, must, useLoad } from '@/lib/data';
 import { openStoredFile } from '@/lib/files';
-import { supabase } from '@/lib/supabase';
+import { backend } from '@/lib/backend';
 
 type Row = Signature & { snapshot: PrescriptionSnapshot; documents: { storage_path: string } | null };
 
 export default function Prescription() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const { data, loading, error } = useLoad(
-    async () => (await must(supabase.from('prescriptions').select(`snapshot, ${SIGNATURE_COLUMNS}, documents(storage_path)`).eq('id', id).single())) as unknown as Row,
+    async () => (await must(backend.from('prescriptions').select(`snapshot, ${SIGNATURE_COLUMNS}, documents(storage_path)`).eq('id', id).single())) as unknown as Row,
     id,
   );
   const [problem, setProblem] = useState<string | null>(null);

@@ -1,0 +1,24 @@
+<!doctype html>
+<html lang="en-ZA">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex">
+  <title>Check a document from NashNeuroSpine</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <main>
+    <h1>Check a sick note or prescription</h1>
+    <p>For employers and pharmacists. Scan the code on the document, or type its reference.</p>
+    <form id="form">
+      <label for="serial">Reference</label>
+      <input id="serial" type="text" placeholder="SN-0123456789" autocomplete="off" autocapitalize="characters" spellcheck="false" maxlength="13" required>
+      <button>Check</button>
+    </form>
+    <div id="result" class="result" role="status" hidden></div>
+    <p class="note">The diagnosis and the medicines are never shown here. If something does not match, phone the practice on a number you find yourself, not one printed on the document.</p>
+  </main>
+  <script src="check.js"></script>
+</body>
+</html>

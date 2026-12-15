@@ -1,7 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
-import type { Session } from '@supabase/supabase-js';
 
-import { supabase } from '@/lib/supabase';
+import { backend, type Session } from '@/lib/backend';
 import { env } from '@/lib/env';
 import { clearViewedFiles } from '@/lib/files';
 import { clearReminderNotifications } from '@/lib/reminders';
@@ -29,36 +28,27 @@ type AuthState = {
   isStaff: boolean;
   isDoctor: boolean;
   isAdmin: boolean;
-  /** Call once a new password is saved, after "forgot your password". */
-  passwordChosen: () => void;
   /** The account could not be read (no connection): offer to try again, show nothing else. */
   unreachable: boolean;
   retry: () => void;
   /** This sign-in was restored from storage when the app started, not typed in just now. */
   restored: boolean;
-  /** Re-reads the session's assurance level, after MFA. */
+  /** Reads the account again, after MFA. */
   refreshMfa: () => Promise<void>;
   signOut: () => Promise<void>;
 };
 
 const AuthContext = createContext<AuthState | null>(null);
 
-const signOut = async () => {
-  clearViewedFiles();
-  await clearReminderNotifications();
-  // This device only, and it works without a connection: the session is removed here before the server is told.
-  await supabase.auth.signOut({ scope: 'local' });
-};
+const signOut = () => backend.auth.signOut();
 
-type Loaded = { userId: string; profile: Profile | null; aal2: boolean; mfaRequired: boolean };
+type Loaded = { userId: string; profile: Profile | null; mfaRequired: boolean };
 
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [sessionReady, setSessionReady] = useState(!env.isConfigured);
   const [session, setSession] = useState<Session | null>(null);
   // Which account the loaded details belong to, so stale details are never shown for a new sign-in.
   const [loaded, setLoaded] = useState<Loaded | null>(null);
-  // True after a "forgot your password" code was accepted, until a new password is saved.
-  const [choosingPassword, setChoosingPassword] = useState(false);
   const [failedFor, setFailedFor] = useState<string | null>(null);
   const [attempt, setAttempt] = useState(0);
   const [restoredUser, setRestoredUser] = useState<string | null>(null);
@@ -67,42 +57,39 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     if (!env.isConfigured) return;
     clearViewedFiles();
 
-    supabase.auth.getSession().then(({ data }) => {
-      setRestoredUser(data.session?.user.id ?? null);
-      setSession(data.session);
+    backend.auth.getSession().then((kept) => {
+      setRestoredUser(kept?.user.id ?? null);
+      setSession(kept);
       setSessionReady(true);
+      // Time may have run out while the app was closed, or the practice may have ended the session.
+      if (kept) void backend.auth.refresh();
     });
-
-    const { data: sub } = supabase.auth.onAuthStateChange((event, next) => {
-      if (event === 'PASSWORD_RECOVERY') setChoosingPassword(true);
-      if (event === 'SIGNED_OUT') {
-        setChoosingPassword(false);
+    return backend.auth.onChange((next) => {
+      if (!next) {
+        // Signed out, by the person or by the server: nothing about them stays on the device.
         setRestoredUser(null);
+        clearViewedFiles();
+        void clearReminderNotifications();
       }
-      // getSession() above decides what was restored; this event only repeats it.
-      if (event === 'INITIAL_SESSION') return;
       setSession(next);
     });
-    return () => sub.subscription.unsubscribe();
   }, []);
 
   const userId = session?.user.id;
-  // The JWT changes after MFA; its assurance level is part of what decides staff access.
+  // The token changes after MFA, which is part of what decides staff access.
   const accessToken = session?.access_token;
 
   const loadDetails = useCallback(async (id: string): Promise<Loaded> => {
     // The profile (and so the role) comes from the database, never from anything the app stores.
-    const [{ data: profile, error }, { data: aal }, { data: settings }] = await Promise.all([
-      supabase.from('profiles').select('id, role, full_name').eq('id', id).single(),
-      supabase.auth.mfa.getAuthenticatorAssuranceLevel(),
-      supabase.from('app_settings').select('require_staff_mfa').maybeSingle(),
+    const [{ data: profile, error }, { data: settings }] = await Promise.all([
+      backend.from('profiles').select('id, role, full_name').eq('id', id).single(),
+      backend.from('app_settings').select('require_staff_mfa').maybeSingle(),
     ]);
     // Never mistake "could not ask" for "is not staff": that would throw a doctor out of a half-written prescription.
     if (error) throw error;
     return {
       userId: id,
       profile: (profile as Profile | null) ?? null,
-      aal2: aal?.currentLevel === 'aal2',
       mfaRequired: (settings as { require_staff_mfa?: boolean } | null)?.require_staff_mfa ?? true,
     };
   }, []);
@@ -116,7 +103,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         setLoaded(next);
         setFailedFor(null);
       },
-      // Details already loaded for this account stay in use; the next token refresh reads them again.
+      // Details already loaded for this account stay in use; the next sign-in or start reads them again.
       () => {
         if (!cancelled) setFailedFor(userId);
       },
@@ -133,15 +120,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const refreshMfa = useCallback(async () => {
     if (!userId) return;
-    await supabase.auth.refreshSession();
     try {
       setLoaded(await loadDetails(userId));
     } catch {
       setFailedFor(userId);
     }
   }, [userId, loadDetails]);
-
-  const passwordChosen = useCallback(() => setChoosingPassword(false), []);
 
   const current = userId && loaded?.userId === userId ? loaded : null;
   const profile = current?.profile ?? null;
@@ -150,14 +134,14 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const isStaff = role === 'staff' || role === 'doctor' || role === 'admin';
 
   // A staff session has passed MFA, or the practice has switched MFA off.
-  const staffVerified = isStaff && (current?.aal2 === true || current?.mfaRequired === false);
+  const staffVerified = isStaff && (session?.aal === 'aal2' || current?.mfaRequired === false);
 
   let area: Area;
   if (loading) area = 'index';
   else if (!session) area = '(auth)';
   // Staff pass their second step before anything else, including a new password.
   else if (isStaff && !staffVerified) area = 'mfa';
-  else if (choosingPassword) area = 'new-password';
+  else if (session.recovery) area = 'new-password';
   else area = isStaff ? '(staff)' : '(patient)';
 
   const value = useMemo<AuthState>(
@@ -168,14 +152,13 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       isStaff,
       isDoctor: role === 'doctor',
       isAdmin: role === 'admin',
-      passwordChosen,
       unreachable: area === 'index' && Boolean(userId) && failedFor === userId,
       retry,
       restored: Boolean(userId) && restoredUser === userId,
       refreshMfa,
       signOut,
     }),
-    [area, session, profile, isStaff, role, passwordChosen, refreshMfa, retry, userId, failedFor, restoredUser],
+    [area, session, profile, isStaff, role, refreshMfa, retry, userId, failedFor, restoredUser],
   );
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;

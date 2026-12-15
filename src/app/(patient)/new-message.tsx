@@ -7,7 +7,7 @@ import { Screen } from '@/components/Screen';
 import { Body, Chips, Loaded, Notice } from '@/components/ui';
 import { errorText, must, useLoad } from '@/lib/data';
 import { loadMyFile } from '@/lib/patient';
-import { supabase } from '@/lib/supabase';
+import { backend } from '@/lib/backend';
 import { useAuth } from '@/providers/AuthProvider';
 
 export default function NewMessage() {
@@ -28,7 +28,7 @@ export default function NewMessage() {
     try {
       // The conversation and its first message in one step, so a failure leaves neither.
       const id = (await must(
-        supabase.rpc('start_thread', { p_patient: data.file.id, p_subject: subject.trim(), p_category: category, p_body: body.trim() }),
+        backend.rpc('start_thread', { p_patient: data.file.id, p_subject: subject.trim(), p_category: category, p_body: body.trim() }),
       )) as string;
       router.replace({ pathname: '/thread/[id]', params: { id } });
     } catch (e) {

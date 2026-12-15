@@ -9,7 +9,7 @@ import { Body, Chips, Empty, Heading, Loaded, Notice } from '@/components/ui';
 import { errorText, must, useLoad } from '@/lib/data';
 import { addDays, formatDay, formatDateTime, formatTime, todayIso } from '@/lib/format';
 import { loadMyFile } from '@/lib/patient';
-import { supabase } from '@/lib/supabase';
+import { backend } from '@/lib/backend';
 import { useAuth } from '@/providers/AuthProvider';
 import { spacing } from '@/theme';
 
@@ -19,7 +19,7 @@ type Slot = { starts_at: string; ends_at: string };
 async function loadBooking(userId: string) {
   const [types, mine] = await Promise.all([
     must(
-      supabase.from('appointment_types').select('id, name, description, duration_minutes').eq('active', true).eq('bookable_online', true).order('position'),
+      backend.from('appointment_types').select('id, name, description, duration_minutes').eq('active', true).eq('bookable_online', true).order('position'),
     ),
     loadMyFile(userId),
   ]);
@@ -28,7 +28,7 @@ async function loadBooking(userId: string) {
 
 async function loadSlots(typeId: string | null, from: string) {
   if (!typeId) return [] as Slot[];
-  return (await must(supabase.rpc('available_slots', { p_type: typeId, p_from: from, p_days: 7 }))) as Slot[];
+  return (await must(backend.rpc('available_slots', { p_type: typeId, p_from: from, p_days: 7 }))) as Slot[];
 }
 
 export default function Book() {
@@ -56,7 +56,7 @@ export default function Book() {
     if (!typeId || !chosen) return;
     setBusy(true);
     setProblem(null);
-    const { error } = await supabase.rpc('request_appointment', { p_type: typeId, p_starts_at: chosen, p_note: note.trim() || null });
+    const { error } = await backend.rpc('request_appointment', { p_type: typeId, p_starts_at: chosen, p_note: note.trim() || null });
     setBusy(false);
     if (error) {
       setProblem(errorText(error));

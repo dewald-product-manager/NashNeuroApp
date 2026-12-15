@@ -59,14 +59,14 @@ test('every table, column, filter and function the app uses exists in the databa
   const files = readdirSync(SRC, { recursive: true, encoding: 'utf8' }).filter((f) => /\.tsx?$/.test(f));
   for (const file of files) {
     const code = readFileSync(join(SRC, file), 'utf8').replaceAll('${SIGNATURE_COLUMNS}', SIGNATURE_COLUMNS);
-    for (const part of code.split(/supabase\s*\.from\(/).slice(1)) {
+    for (const part of code.split(/backend\s*\.from\(/).slice(1)) {
       const table = part.match(/^'(\w+)'/)?.[1];
       if (!table) continue;
       if (!schema.has(table)) { problems.push(`${file}: no table ${table}`); continue; }
       // Up to the end of this statement, or the next query.
-      const chain = part.split(/;\s*\n|supabase\b/)[0]!;
+      const chain = part.split(/;\s*\n|backend\b/)[0]!;
       for (const m of chain.matchAll(/\.select\(\s*(['`])([\s\S]*?)\1/g)) checkSelect(file, table, m[2]!);
-      for (const m of chain.matchAll(/\.(?:eq|neq|in|is|not|gt|gte|lt|lte|ilike|order)\(\s*'([\w.]+)'/g)) {
+      for (const m of chain.matchAll(/\.(?:eq|neq|in|isNull|notNull|gte|lt|ilike|order)\(\s*'([\w.]+)'/g)) {
         checked++;
         if (!m[1]!.includes('.') && !schema.get(table)!.has(m[1]!)) problems.push(`${file}: filter on ${table}.${m[1]}`);
       }
